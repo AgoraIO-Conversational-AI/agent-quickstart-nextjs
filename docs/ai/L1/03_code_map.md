@@ -17,9 +17,9 @@ types/               Shared TypeScript route/component contracts
 
 ## API Route Ownership (`app/api`)
 
-- `generate-agora-token/route.ts`: builds RTC+RTM token via `buildTokenWithRtm`.
-- `invite-agent/route.ts`: validates input/env, configures and starts agent session.
-- `stop-conversation/route.ts`: stops agent and handles idempotent already-stopping cases.
+- `generate-agora-token/route.ts`: builds RTC+RTM token (no ConvoAI service) via `generateClientToken` from `agora-agents`.
+- `invite-agent/route.ts`: validates input/env, builds the inline configuration, and starts a v3 RTC session (`createSession`); returns the session ID as `agent_id`.
+- `stop-conversation/route.ts`: stops the session via `client.sessions.stop` and handles idempotent already-stopping cases (404, 409 `TaskNotRunning`/`TaskConflict`).
 - `chat/completions/route.ts`: optional OpenAI-compatible SSE proxy for custom LLM path.
 
 ## Client Ownership (`components`)
@@ -28,7 +28,7 @@ types/               Shared TypeScript route/component contracts
 - `ConversationComponent.tsx`: RTC join, mic publish, toolkit init, transcript/metrics/issues state.
 - `QuickstartConversationLayout.tsx`: in-call framing and slots.
 - `QuickstartTranscriptPanel.tsx`: live transcript panel.
-- `QuickstartPipelineMetrics.tsx`: latency chips from metrics stream.
+- `QuickstartPipelineMetrics.tsx`: latency chips from metrics stream (empty on v3 preview sessions, which do not deliver metrics).
 - `ConnectionStatusPanel.tsx` + `ConversationErrorCard.tsx`: issue rendering/severity.
 
 ## Shared Logic (`lib`)
@@ -45,7 +45,7 @@ types/               Shared TypeScript route/component contracts
 
 ## Fast File Lookup
 
-- Change agent prompt/model/VAD -> `app/api/invite-agent/route.ts`.
+- Change agent prompt/model/VAD -> `lib/rtc-agent.ts`.
 - Change token policy/channel naming -> `app/api/generate-agora-token/route.ts`.
 - Change transcript mapping behavior -> `lib/conversation.ts` + `components/ConversationComponent.tsx`.
 - Change session bootstrap UX -> `components/LandingPage.tsx`.
@@ -88,3 +88,5 @@ types/               Shared TypeScript route/component contracts
 - [conversation_lifecycle.md](L2/conversation_lifecycle.md) — Cross-file call path during start/stop.
 - [from_scratch_bootstrap.md](L2/from_scratch_bootstrap.md) — Official baseline map for recreating the quickstart recipe.
 - [transcript_pipeline.md](L2/transcript_pipeline.md) — Mapping and rendering flow from toolkit events.
+
+The [Platform app](../../../platform/README.md) runs independently under `platform/`. Keep its dependencies and server-side Customer ID and Customer Secret separate from the root RTC app.

@@ -4,7 +4,14 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen)](https://nodejs.org/)
 
-Build a production-style voice agent in minutes with Next.js and the Agora Conversational AI Engine, including voice agent visualizer ([Agent UIKit](https://agoraio-conversational-ai.github.io/agent-uikit/)), live transcript, and real-time pipeline latency via `AGENT_METRICS` ([Agent Toolkit](https://github.com/AgoraIO-Conversational-AI/agent-client-toolkit-ts)).
+Build a production-style voice agent in minutes with Next.js and the Agora Conversational AI Engine, including voice agent visualizer ([Agent UIKit](https://agoraio-conversational-ai.github.io/agent-uikit/)), live transcript, and a real-time pipeline latency header wired to `AGENT_METRICS` ([Agent Toolkit](https://github.com/AgoraIO-Conversational-AI/agent-client-toolkit-ts)).
+
+## Choose a quickstart
+
+- **RTC voice agent** is the CLI default. Follow the instructions below using your App ID and App Certificate.
+- **[Platform quickstart](platform/README.md)** manages saved agents, secrets, phone numbers and campaigns. Run `cd platform` and follow its setup using `AGORA_APP_ID` and server-side `AGORA_CUSTOMER_ID` and `AGORA_CUSTOMER_SECRET`. Outbound calls can reach real phone numbers.
+
+Each app has its own dependencies and environment file. Run one at a time to avoid port conflicts. For the previous RTC quickstart, pass `--ref v2` to `agora quickstart create`.
 
 ## Prerequisites
 
@@ -94,7 +101,25 @@ Defined in [`env.local.example`](env.local.example).
 | `NEXT_PUBLIC_AGORA_APP_ID`   |    ✅    | Agora Console → Project → App ID.                                |
 | `NEXT_AGORA_APP_CERTIFICATE` |    ✅    | Agora Console → Project → App Certificate. **Server-side only.** |
 
-The default agent configuration in [`app/api/invite-agent/route.ts`](app/api/invite-agent/route.ts) uses Agora-managed STT, LLM, and TTS, so no extra vendor API keys are required for the base quickstart.
+The default agent configuration in [`lib/rtc-agent.ts`](lib/rtc-agent.ts) uses Agora-managed STT, LLM, and TTS, so no extra vendor API keys are required for the base quickstart.
+
+### Ephemeral RTC sessions
+
+Each invitation sends Ada inline with `agent.createSession(...).start()`.
+The [invite route](app/api/invite-agent/route.ts) includes a commented
+example for saving Ada once outside the request handler and reusing her ID.
+This uses the same App ID and App Certificate. Saved BYOK agents need secret references.
+
+The browser receives the runtime session ID as `agent_id`. The server can call
+`client.sessions.stop({ agentSessionId })` directly, even after a restart.
+Use `client.sessions.get({ agentSessionId })` to check status or
+`client.sessions.list({ status: 'RUNNING', channel })` to find active sessions.
+
+### SDK version and v3 preview
+
+- This branch pins the v3 SDK source revision of the server SDK, `agora-agents@eb63537`, which includes `generateClientToken`.
+- By default, agents start as ephemeral v3 sessions (`agent.createSession`). The v3 session API is a preview and is **US-only**, so both API routes use `Area.US`.
+- On v3 sessions RTM is the only data channel and is always on. Transcripts and agent state arrive over RTM; agent metrics and error events are not delivered in this preview.
 
 ## Commands
 
@@ -122,7 +147,7 @@ Run `pnpm run verify` before shipping changes — it covers local prerequisites,
   <img src="./system-architecture.svg" alt="System architecture">
 </picture>
 
-The browser fetches a combined RTC + RTM token (`buildTokenWithRtm`) from this app, joins the channel using a single RTC client, and uses RTM as the data channel for transcript, agent state, metrics, and error events. The Conversational AI Engine joins the same channel as the shared agent UID in [`lib/agora.ts`](lib/agora.ts) and runs the STT → LLM → TTS pipeline in Agora Cloud.
+The browser fetches a combined RTC + RTM token (`generateClientToken`, no ConvoAI service) from this app, joins the channel using a single RTC client, and uses RTM as the data channel for transcript and agent state events (metrics and error events are not delivered on v3 preview sessions). The Conversational AI Engine joins the same channel as the shared agent UID in [`lib/agora.ts`](lib/agora.ts) and runs the STT → LLM → TTS pipeline in Agora Cloud.
 
 ## What You Get
 
@@ -130,20 +155,20 @@ The browser fetches a combined RTC + RTM token (`buildTokenWithRtm`) from this a
 - RTC audio plus RTM transcript and state events
 - server routes for token generation, invite, and stop
 - [`AgentVisualizer`](https://agoraio-conversational-ai.github.io/agent-uikit/) for agent state and a built-in transcript panel for live turns
-- per-stage latency header driven by `AGENT_METRICS`
+- per-stage latency header driven by `AGENT_METRICS` (stays empty on v3 preview sessions, which do not deliver metrics)
 - Agora-managed default STT, LLM, and TTS configuration
 
 ## How It Works
 
-1. The browser requests an RTC + RTM token from `/api/generate-agora-token`.
-2. The backend invites an Agora cloud agent with `/api/invite-agent`.
+1. The browser requests an RTC + RTM token from `/api/generate-agora-token`. The token cannot call the Conversational AI REST API.
+2. The backend starts an ephemeral v3 RTC session with `/api/invite-agent` and returns the session ID as `agent_id`.
 3. The browser joins the channel and publishes mic audio.
-4. The client receives transcript, agent state, and `AGENT_METRICS` (per-stage latency) events over RTM.
-5. On end, the client calls `/api/stop-conversation`, logs out RTM, and unmounts the call view so Agora React hooks clean up RTC publish/join and the local microphone track.
+4. The client receives transcript and agent state events over RTM.
+5. On end, the client calls `/api/stop-conversation` (which stops the session by ID), logs out RTM, and unmounts the call view so Agora React hooks clean up RTC publish/join and the local microphone track.
 
 ## Optional BYOK
 
-The base `.env.local` contract contains only Agora credentials. If you are migrating from a supported provider, uncomment the matching snippet in [`app/api/invite-agent/route.ts`](app/api/invite-agent/route.ts) and add its variables to your local environment.
+The base `.env.local` contract contains only Agora credentials. If you are migrating from a supported provider, uncomment the matching snippet in [`lib/rtc-agent.ts`](lib/rtc-agent.ts) and add its variables to your local environment.
 
 ```bash
 # Deepgram STT
@@ -160,8 +185,8 @@ NEXT_ELEVENLABS_VOICE_ID=...
 
 ## Repo Map
 
-- `app/api/generate-agora-token/route.ts` — issues RTC + RTM tokens
-- `app/api/invite-agent/route.ts` — starts the agent session and configures the pipeline
+- `app/api/generate-agora-token/route.ts` — issues RTC + RTM tokens (no ConvoAI service)
+- `app/api/invite-agent/route.ts` — starts the ephemeral v3 agent session
 - `app/api/stop-conversation/route.ts` — stops the agent session
 - `components/LandingPage.tsx` — entry point: token fetch, RTM login, conversation lifecycle
 - `components/ConversationComponent.tsx` — RTC client, transcript state, `AGENT_METRICS`, mic release
@@ -178,7 +203,8 @@ NEXT_ELEVENLABS_VOICE_ID=...
 - **Agent does not join or transcripts are missing:** run `agora project doctor --deep`.
 - **`pnpm run doctor` fails:** run `agora project env write .env.local`, then retry.
 - **Manual clone / env values:** `agora project use <your-project>` then `agora project env write .env.local`.
-- **RTM login fails:** keep [`app/api/generate-agora-token/route.ts`](app/api/generate-agora-token/route.ts) on `RtcTokenBuilder.buildTokenWithRtm` — RTC-only tokens will not satisfy `rtm.login`.
+- **RTM login fails:** keep [`app/api/generate-agora-token/route.ts`](app/api/generate-agora-token/route.ts) on `generateClientToken` (RTC + RTM, no ConvoAI service) — RTC-only tokens will not satisfy `rtm.login`.
+- **Latency header stays empty / no agent errors in the issues panel:** expected on v3 preview sessions; agent metrics and agent error events are not delivered yet.
 - **Transcript speakers inverted:** check the `uid === "0"` remap in [`components/ConversationComponent.tsx`](components/ConversationComponent.tsx).
 - **Agent never appears in channel:** ensure the shared agent UID in [`lib/agora.ts`](lib/agora.ts) is used by both the client and invite route.
 

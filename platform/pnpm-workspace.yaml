@@ -1,0 +1,4 @@
+allowBuilds:
+  agora-agents: true
+  sharp: true
+  unrs-resolver: true
