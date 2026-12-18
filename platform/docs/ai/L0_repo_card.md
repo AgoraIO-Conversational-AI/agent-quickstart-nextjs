@@ -1,6 +1,6 @@
 # Agora Studio API demo: repo card
 
-> Standalone Next.js demo for managing and exercising Agora Conversational AI v3 (preview) resources via the `agora-agents@3.0.0-alpha.4` SDK.
+> Standalone Next.js demo for managing and exercising Agora Conversational AI v3 (preview) resources via the `agora-agents@eb63537` SDK.
 
 ## Identity
 

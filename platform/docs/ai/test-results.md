@@ -1,5 +1,9 @@
 # Documentation validation notes
 
+## 2026-12-18 — Session stop
+
+All 13 tests, lint and the production build passed on SDK commit `eb63537`. Mocked HTTP verified Basic authentication, session start, retrieval and the bodyless `:stop` action. The client now exposes resources directly.
+
 ## 2026-12-17 — Platform session lifecycle
 
 - Verified the repo card and all eight L1 documents are present.

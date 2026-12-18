@@ -2,8 +2,8 @@
 
 - Keep Agora credentials server-side; browser code calls local API routes.
 - Never return Console API `sign_key` values to the browser. Return only the safe project view and keep project selection in a signed HTTP-only cookie.
-- The release SDK exposes resources on the root client. Use `platformResources` for the pinned alpha.4 layout until the release ships.
-- Reach Conversational AI only through the `agora-agents` v3 client (`platformResources(client).*`); add new operations to `src/lib/v3-contract.mjs`. The hand-rolled HTTP helper is only for console `/dev/v1/projects`.
+- The release SDK exposes resources on the root client.
+- Reach Conversational AI only through the `agora-agents` v3 client (`client.*`); add new operations to `src/lib/v3-contract.mjs`. The hand-rolled HTTP helper is only for console `/dev/v1/projects`.
 - Treat `reason/detail` and `code/message` response families through shared response helpers.
 - Send complete nested agent properties when publishing because nested blocks replace rather than deep merge.
 - Duplicate agents by hydrating the existing create form from agent detail; do not add a second create payload path.

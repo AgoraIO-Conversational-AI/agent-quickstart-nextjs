@@ -15,8 +15,8 @@ importers:
         specifier: ^1.2.4
         version: 1.2.4(@types/react@19.2.15)(react@19.2.6)
       agora-agents:
-        specifier: 3.0.0-alpha.4
-        version: 3.0.0-alpha.4
+        specifier: github:AgoraIO/agora-agents-ts#eb635372a88dff20eca959a24398f218d07a02f2
+        version: https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/eb635372a88dff20eca959a24398f218d07a02f2
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -819,8 +819,9 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  agora-agents@3.0.0-alpha.4:
-    resolution: {integrity: sha512-yZElhktW4fNJWBrv+jMSYCvgahrhok2KLHTQLEZjiDewI18kSV/FWrhR9sbva8CQvvwzG8VuQ0tTWmi/i/dqCA==}
+  agora-agents@https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/eb635372a88dff20eca959a24398f218d07a02f2:
+    resolution: {gitHosted: true, integrity: sha512-xRgre/diXaK0UbQNz2eSBoijI1EUbWlAL3AVXrXKnC7jYXoPXUab9z/Fztu1M9fBRSwsq541PAHaMfcdToBF1Q==, tarball: https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/eb635372a88dff20eca959a24398f218d07a02f2}
+    version: 3.0.0-alpha.4
     engines: {node: '>=18.0.0'}
 
   agora-token@2.0.7:
@@ -2769,7 +2770,7 @@ snapshots:
 
   acorn@8.16.0: {}
 
-  agora-agents@3.0.0-alpha.4:
+  agora-agents@https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/eb635372a88dff20eca959a24398f218d07a02f2:
     dependencies:
       agora-token: 2.0.7
 

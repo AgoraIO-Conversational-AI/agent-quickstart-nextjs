@@ -23,7 +23,7 @@
     "@radix-ui/react-slot": "^1.1.1",
     "agora-agent-client-toolkit": "2.10.0",
     "agora-agent-uikit": "1.1.0",
-    "agora-agents": "github:AgoraIO/agora-agents-ts#780ccfcb51eec79be124774301f226a0c905d728",
+    "agora-agents": "github:AgoraIO/agora-agents-ts#eb635372a88dff20eca959a24398f218d07a02f2",
     "agora-rtc-react": "^2.5.1",
     "agora-rtc-sdk-ng": "^4.24.3",
     "agora-rtm": "^2.2.3",

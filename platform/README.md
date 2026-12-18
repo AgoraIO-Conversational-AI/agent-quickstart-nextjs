@@ -5,9 +5,9 @@ Run the commands below from `platform/`. For the browser voice agent, see the [R
 A standalone Next.js application for managing Agora Conversational AI v3
 (preview) resources and testing outbound voice agents. The server uses the
 [`agora-agents`](https://www.npmjs.com/package/agora-agents) SDK
-`3.0.0-alpha.4` low-level v3 client.
+`eb63537` low-level v3 client.
 
-> **Preview:** the v3 API and `agora-agents@3.0.0-alpha.4` are pre-release.
+> **Preview:** the v3 API and `agora-agents@eb63537` are pre-release.
 
 The application uses Next.js 16 App Router, React 19, TypeScript, and Tailwind
 CSS. Client components provide the Studio workflow, while Node.js route
@@ -229,7 +229,7 @@ The application has no database or Redis dependency.
 3. `src/lib/v3-contract.mjs` resolves the route to one SDK operation; unknown
    resources return `404`, unsupported methods `405`.
 4. `src/lib/v3-client.ts` builds an `AgoraClient` for the selected project with
-   Customer ID/Secret Basic auth and calls `platformResources(client).<resource>`.
+   Customer ID/Secret Basic auth and calls `client.<resource>`.
 5. The SDK's parsed JSON body is returned as-is. SDK HTTP errors keep the
    upstream status and return `{error, reason, requestId, details}`.
    Bodies may contain only the documented top-level fields for that write, so a
@@ -277,6 +277,8 @@ browser never handles ETags (last write wins).
 | `POST` | `/api/v3/campaigns/{id}/{pause\|resume\|cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a running session |
 | `POST` | `/api/call` | Place a one-off outbound test call (v3 session) |
+
+The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
 
 Unknown API mutations return JSON `404` responses. Unknown API GET requests
 return JSON `405` responses.

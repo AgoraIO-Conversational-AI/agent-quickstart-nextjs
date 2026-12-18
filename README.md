@@ -117,7 +117,7 @@ Use `client.sessions.get({ agentSessionId })` to check status or
 
 ### SDK version and v3 preview
 
-- This branch pins the v3 SDK source revision of the server SDK, `agora-agents@780ccfc`, which includes `generateClientToken`.
+- This branch pins the v3 SDK source revision of the server SDK, `agora-agents@eb63537`, which includes `generateClientToken`.
 - By default, agents start as ephemeral v3 sessions (`agent.createSession`). The v3 session API is a preview and is **US-only**, so both API routes use `Area.US`.
 - On v3 sessions RTM is the only data channel and is always on. Transcripts and agent state arrive over RTM; agent metrics and error events are not delivered in this preview.
 

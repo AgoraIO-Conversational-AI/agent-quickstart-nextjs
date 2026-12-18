@@ -9,11 +9,6 @@ import {
   V3ValidationError,
 } from "agora-agents";
 
-// Remove the nested alpha.4 case once the release SDK is published.
-export function platformResources(client) {
-  return client.v3 ?? client;
-}
-
 export const V3_RESOURCES = new Set([
   "agents",
   "secrets",

@@ -8,7 +8,6 @@ import {
   executeV3Operation,
   listQuery,
   parseCallInput,
-  platformResources,
   resolveV3Operation,
   v3ErrorResponse,
   validateV3Body,
@@ -212,22 +211,24 @@ test("PSTN uses Basic auth and retrieves the session by its runtime ID", async (
       requests.push(new Request(url, init));
       return Response.json({
         agent_session_id: "runtime",
-        status: init.method === "POST" ? "running" : "stopped",
+        status: String(url).endsWith(":stop") ? "stopping" : "running",
         create_ts: 123,
       });
     },
   });
   const input = callSessionRequest({ to: "+15551234567", agentId: "3f6c2a9e-8d1b-4e7a-9c55-0b2f7d1e4a10", phoneNumberId: "92e68758-3d3a-4f27-8b93-3fd8d834467c" });
-  const v3 = platformResources(client);
-  const session = await v3.sessions.start(input);
-  const detail = await executeV3Operation(v3, resolveV3Operation("GET", ["sessions", session.agent_session_id]));
+  const session = await client.sessions.start(input);
+  const detail = await executeV3Operation(client, resolveV3Operation("GET", ["sessions", session.agent_session_id]));
   const base = "https://preview.ai.agora.io/conversational-ai/v1/projects/project/sessions";
-  assert.deepEqual(requests.map(r => [r.method, r.url]), [["POST", base], ["GET", base + "/runtime"]]);
+  const stopping = await executeV3Operation(client, resolveV3Operation("POST", ["sessions", session.agent_session_id, "stop"]));
+  assert.equal(stopping.status, "stopping");
+  assert.deepEqual(requests.map(r => [r.method, r.url]), [["POST", base], ["GET", base + "/runtime"], ["POST", base + "/runtime:stop"]]);
+  assert.equal(requests[2].body, null);
   assert.deepEqual(await requests[0].json(), input);
   for (const req of requests) {
     assert.equal(req.headers.get("authorization"), "Basic " + btoa("customer:secret"));
   }
-  assert.equal(detail.status, "stopped");
+  assert.equal(detail.status, "running");
 });
 
 test("reject malformed phone numbers before dialing", () => {
