@@ -16,6 +16,7 @@ RUN npm install -g pnpm@9
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
+ARG NEXT_PUBLIC_AGORA_APP_ID
 RUN pnpm run build
 
 # ── runner ────────────────────────────────────────────────────────────────────
