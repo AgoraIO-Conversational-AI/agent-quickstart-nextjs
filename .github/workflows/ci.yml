@@ -18,6 +18,10 @@ jobs:
 
       - uses: pnpm/action-setup@v4
 
+      # The pinned SDK builds ESM from source. TypeScript treats files under
+      # setup-pnpm/node_modules as CommonJS even during the ESM build.
+      - run: pnpm config set store-dir "$RUNNER_TEMP/pnpm-store"
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
