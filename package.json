@@ -3,10 +3,12 @@
   "version": "0.1.0",
   "description": "Next.js quickstart for building conversational AI applications with Agora's Conversational AI Engine",
   "private": true,
+  "packageManager": "pnpm@9.15.9",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
+    "save-agent": "node --env-file-if-exists=.env.local --import tsx scripts/save-agent.ts",
     "doctor": "node scripts/doctor.mjs",
     "dev": "next dev",
     "build": "next build",
@@ -22,7 +24,7 @@
     "@radix-ui/react-slot": "^1.1.1",
     "agora-agent-client-toolkit": "2.10.0",
     "agora-agent-uikit": "1.1.0",
-    "agora-agents": "3.0.0-alpha.4",
+    "agora-agents": "github:AgoraIO/agora-agents-ts#780ccfcb51eec79be124774301f226a0c905d728",
     "agora-rtc-react": "^2.5.1",
     "agora-rtc-sdk-ng": "^4.24.3",
     "agora-rtm": "^2.2.3",

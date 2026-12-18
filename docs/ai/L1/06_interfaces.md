@@ -37,11 +37,11 @@ Success (`AgentResponse`):
 
 Validation failures return `400`; server failures return `500`.
 
-`agent_id` carries the v3 session ID returned by `session.start()` on an ephemeral session (`agent.createEphemeralSession`). The field name is unchanged for wire compatibility.
+`agent_id` carries the v3 session ID returned by `session.start()` on an ephemeral session (`agent.createSession`). The field name is unchanged for wire compatibility.
 
 ### `POST /api/stop-conversation`
 
-Body (`StopConversationRequest`): `{ "agent_id": "..." }` (the session ID). The route calls `client.v3.sessions.stop({ agentSessionId: agent_id })`.
+Body (`StopConversationRequest`): `{ "agent_id": "..." }` (the session ID). The route calls `client.sessions.stop({ agentSessionId: agent_id })`.
 
 Responses:
 
@@ -71,7 +71,7 @@ This is the complete base `.env.local` contract. The optional BYOK route and pro
 
 ## Test Coverage for Interfaces
 
-- `scripts/verify-api-contracts.ts` asserts token generation (decodes the real token and checks its services are exactly RTC + RTM), input validation, env failures, SSE framing, the invite route's `createEphemeralSession` options (mocked on `Agent.prototype`) with no `advancedFeatures`/`parameters`, and stop via mocked `client.v3.sessions.stop` including the already-stopped case.
+- `scripts/verify-api-contracts.ts` asserts token generation (decodes the real token and checks its services are exactly RTC + RTM), input validation, env failures, SSE framing, the invite route's `createSession` options (mocked HTTP) with no `advancedFeatures`/`parameters`, and stop via mocked `client.sessions.stop` including the already-stopped case.
 
 ## Shared Client-Side Interfaces
 

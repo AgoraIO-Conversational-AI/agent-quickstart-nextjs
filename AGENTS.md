@@ -29,7 +29,7 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - Messaging: `agora-rtm` for transcripts and agent state. RTM is the only data channel on v3 sessions and is always on; agent metrics and error events are not delivered in the current v3 preview.
 - Toolkit core: `agora-agent-client-toolkit` for `AgoraVoiceAI`, transcript helpers, and turn status
 - UI components: `agora-agent-uikit` for visualizer, transcript, and mic controls
-- Server SDK: `agora-agents` for ephemeral v3 session startup (`createEphemeralSession`), session stop (`client.v3.sessions.stop`), and client tokens (`generateClientToken`). This branch pins the v3 preview release `agora-agents@3.0.0-alpha.4`.
+- Server SDK: `agora-agents` for ephemeral v3 session startup (`createSession`), session stop (`client.sessions.stop`), and client tokens (`generateClientToken`). This branch pins the v3 SDK source revision `agora-agents@780ccfc`.
 - v3 session API: preview, US-only (`Area.US`)
 - API routes: token generation, agent invite, chat, and stop routes live in `app/api`
 - Default agent config: Agora-managed STT, LLM, and TTS; `.env.local` contains only Agora project credentials
@@ -58,8 +58,8 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 ## Key Files
 
 - `app/api/generate-agora-token/route.ts`: issues RTC + RTM tokens (no ConvoAI service) for the browser user via `generateClientToken`.
-- `app/api/invite-agent/route.ts`: starts an ephemeral v3 agent session and returns its session ID as `agent_id`; edit here for system prompt, VAD, model, or voice changes.
-- `app/api/stop-conversation/route.ts`: stops the session by ID with `client.v3.sessions.stop`; treats 404 and 409 `TaskNotRunning`/`TaskConflict` as already stopped.
+- `app/api/invite-agent/route.ts`: starts an ephemeral or saved v3 RTC session and returns its session ID as `agent_id`; edit `lib/rtc-agent.ts` for system prompt, VAD, model, or voice changes.
+- `app/api/stop-conversation/route.ts`: stops the session by ID with `client.sessions.stop`; treats 404 and 409 `TaskNotRunning`/`TaskConflict` as already stopped.
 - `app/api/chat/completions/route.ts`: optional OpenAI-compatible SSE proxy for a custom LLM (not wired by default).
 - `components/LandingPage.tsx`: session bootstrap, RTM setup, provider wiring, and conversation lifecycle.
 - `components/ConversationComponent.tsx`: RTC join, mic publication, `AgoraVoiceAI` init, transcript state, and renewals.

@@ -25,11 +25,11 @@ Why: provider schemas, SDK builder fields, token behavior, and RTM event details
 
 Implement these pieces in order:
 
-1. Create a Next.js App Router project with React, TypeScript, Tailwind, and the Agora dependencies from `package.json`. `agora-agents` is the v3 preview release `3.0.0-alpha.4`.
+1. Create a Next.js App Router project with React, TypeScript, Tailwind, and the Agora dependencies from `package.json`. `agora-agents` is the v3 SDK source revision `780ccfc`.
 2. Add `env.local.example` with only `NEXT_PUBLIC_AGORA_APP_ID` and `NEXT_AGORA_APP_CERTIFICATE`; keep optional BYOK examples in the README and source comments.
 3. Implement `GET /api/generate-agora-token` with `generateClientToken` from `agora-agents` (RTC + RTM, no ConvoAI service, `tokenExpire: 3600` relative seconds); return `{ token, uid, channel }` and replace invalid or zero UIDs.
-4. Implement `POST /api/invite-agent` with `AgoraClient` (`Area.US`; the v3 session API preview is US-only), `Agent`, managed `DeepgramSTT`, `OpenAI`, `MiniMaxTTS`, and `{ requester_id, channel_name }` input. Start with `agent.createEphemeralSession(...)` and return the session ID from `session.start()` as `agent_id`. Do not set `advancedFeatures` or `parameters`; v3 rejects them, and RTM is always on.
-5. Implement `POST /api/stop-conversation` with `client.v3.sessions.stop({ agentSessionId })` and idempotent already-stopping/not-found handling (404, 409 `TaskNotRunning`/`TaskConflict`).
+4. Implement `POST /api/invite-agent` with `AgoraClient` (`Area.US`; the v3 session API preview is US-only), `Agent`, managed `DeepgramSTT`, `OpenAI`, `MiniMaxTTS`, and `{ requester_id, channel_name }` input. Start with `agent.createSession(...)` and return the session ID from `session.start()` as `agent_id`. Do not set `advancedFeatures` or `parameters`; v3 rejects them, and RTM is always on.
+5. Implement `POST /api/stop-conversation` with `client.sessions.stop({ agentSessionId })` and idempotent already-stopping/not-found handling (404, 409 `TaskNotRunning`/`TaskConflict`).
 6. Implement optional `POST /api/chat/completions` only when exposing a custom LLM SSE proxy.
 7. Implement `LandingPage` to fetch token, start the agent, log into RTM, subscribe to the channel, mount the conversation, renew tokens, and log out RTM on end.
 8. Implement `ConversationComponent` with StrictMode-safe `isReady`, `useJoin`, `useLocalMicrophoneTrack`, `usePublish`, `AgoraVoiceAI.init`, event subscriptions, token renewal, and hook-owned teardown.

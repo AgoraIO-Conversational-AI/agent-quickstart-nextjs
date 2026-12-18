@@ -18,8 +18,8 @@ types/               Shared TypeScript route/component contracts
 ## API Route Ownership (`app/api`)
 
 - `generate-agora-token/route.ts`: builds RTC+RTM token (no ConvoAI service) via `generateClientToken` from `agora-agents`.
-- `invite-agent/route.ts`: validates input/env, configures the agent, and starts an ephemeral v3 session (`createEphemeralSession`); returns the session ID as `agent_id`.
-- `stop-conversation/route.ts`: stops the session via `client.v3.sessions.stop` and handles idempotent already-stopping cases (404, 409 `TaskNotRunning`/`TaskConflict`).
+- `invite-agent/route.ts`: validates input/env, selects inline or saved configuration, and starts a v3 RTC session (`createSession`); returns the session ID as `agent_id`.
+- `stop-conversation/route.ts`: stops the session via `client.sessions.stop` and handles idempotent already-stopping cases (404, 409 `TaskNotRunning`/`TaskConflict`).
 - `chat/completions/route.ts`: optional OpenAI-compatible SSE proxy for custom LLM path.
 
 ## Client Ownership (`components`)
@@ -45,7 +45,7 @@ types/               Shared TypeScript route/component contracts
 
 ## Fast File Lookup
 
-- Change agent prompt/model/VAD -> `app/api/invite-agent/route.ts`.
+- Change agent prompt/model/VAD -> `lib/rtc-agent.ts`.
 - Change token policy/channel naming -> `app/api/generate-agora-token/route.ts`.
 - Change transcript mapping behavior -> `lib/conversation.ts` + `components/ConversationComponent.tsx`.
 - Change session bootstrap UX -> `components/LandingPage.tsx`.

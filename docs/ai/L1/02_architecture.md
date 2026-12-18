@@ -21,7 +21,7 @@ Browser UI (LandingPage + ConversationComponent)
 
 Next.js API routes
   -> agora-agents generateClientToken (RTC + RTM, no ConvoAI service)
-  -> agora-agents createEphemeralSession / client.v3.sessions.stop
+  -> agora-agents createSession / client.sessions.stop
 
 Agora Cloud
   -> Agent session (Deepgram STT + OpenAI LLM + MiniMax TTS by default)
@@ -55,7 +55,7 @@ Agora Cloud
 - `agora-rtc-react` / `agora-rtc-sdk-ng` for media transport.
 - `agora-rtm` for data channel.
 - `agora-agent-client-toolkit` and `agora-agent-uikit` for conversation logic/UI.
-- `agora-agents` (v3 preview `3.0.0-alpha.4`) for client tokens and v3 session lifecycle.
+- `agora-agents` (v3 preview `780ccfc`) for client tokens and v3 session lifecycle.
 
 ## Deployment Modes
 

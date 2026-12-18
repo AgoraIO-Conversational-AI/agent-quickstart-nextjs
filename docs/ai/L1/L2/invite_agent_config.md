@@ -4,7 +4,7 @@
 
 ## Where It Lives
 
-All of the managed agent configuration is built in `app/api/invite-agent/route.ts`. The route receives `{ requester_id, channel_name }` from `LandingPage`, constructs an `Agent` from `agora-agents`, and starts an ephemeral v3 session (unsaved config) bound to the requester's RTC channel.
+The invite route runs the local configuration in `lib/rtc-agent.ts` inline by default. Run `pnpm save-agent` once and set `AGORA_SAVED_AGENT_ID` in `.env.local` to use `SavedAgent.get` and start by ID instead.
 
 ## Top-Level Constants
 
@@ -26,23 +26,18 @@ const agent = new Agent({
   client,
   instructions: ADA_PROMPT,
   greeting: GREETING,
-  failureMessage: 'Please wait a moment.',
-  maxHistory: 50,
   turnDetection: {
-    config: {
-      speech_threshold: 0.5,
-      start_of_speech: { /* VAD on-start params */ },
-      end_of_speech:   { /* VAD on-end params */ },
-    },
+    speechThreshold: 0.5,
+    startOfSpeech: { type: 'vad', interruptDurationMs: 160, prefixPaddingMs: 300 },
+    endOfSpeech: { type: 'vad', silenceDurationMs: 480 },
   },
   // No advancedFeatures or parameters: v3 rejects them. RTM is always on.
 })
   .withStt(new DeepgramSTT({ model: 'nova-3', language: 'en' }))
   .withLlm(new OpenAI({
     model: 'gpt-4o-mini',
-    greetingMessage: GREETING,
     failureMessage: 'Please wait a moment.',
-    maxHistory: 15,
+    maxHistory: 50,
     params: { max_tokens: 1024, temperature: 0.7, top_p: 0.95 },
   }))
   .withTts(new MiniMaxTTS({
@@ -55,10 +50,10 @@ The agent no longer sets `advancedFeatures` (`enable_rtm`, `enable_tools`) or `p
 
 ## Session Options
 
-`createEphemeralSession` runs the configuration once on the v3 Platform API without saving it. It takes only the session options object (the client comes from the `Agent`). `session.start()` is called separately and returns the **session ID**.
+`createSession` runs the configuration once on the v3 Platform API without saving it. It takes only the session options object (the client comes from the `Agent`). `session.start()` is called separately and returns the **session ID**.
 
 ```ts
-const session = agent.createEphemeralSession({
+const session = agent.createSession({
   channel: channel_name,
   agentUid,
   remoteUids: [requester_id],
@@ -76,7 +71,7 @@ const sessionId = await session.start();
 | `channel`     | The RTC channel name the agent joins.                                                |
 | `agentUid`    | The UID the agent occupies in the channel, shared through `lib/agora.ts`.             |
 | `remoteUids`  | Restricts the agent to the requester's UID — protects against cross-channel sniping. |
-| `idleTimeout` | Seconds of silence before the session ends.                                          |
+| `idleTimeout` | Seconds without a participant before the session ends.                                          |
 | `maxDuration` | Hard stop after 3600 seconds (one hour).                                             |
 | `audioScenario` | `'chorus'`: ultra-low-latency profile for the web client.                          |
 | `expiresIn`   | Session expiry, mirrors the 1-hour RTC token.                                        |
@@ -90,11 +85,11 @@ Edit `ADA_PROMPT`. Keep it under the LLM's context window — `gpt-4o-mini` hand
 
 ### Change the greeting
 
-Edit `GREETING` in `app/api/invite-agent/route.ts`.
+Edit `GREETING` in `lib/rtc-agent.ts`.
 
 ### Change VAD behavior
 
-Edit `turnDetection.config.start_of_speech` and `turnDetection.config.end_of_speech`. Both blocks accept the new VAD param shape — do **not** revert to the deprecated `turnDetection.type: 'agora_vad'`.
+Edit `turnDetection.start_of_speech` and `turnDetection.end_of_speech`. Both blocks accept the new VAD param shape — do **not** revert to the deprecated `turnDetection.type: 'agora_vad'`.
 
 ### Swap the STT model
 
@@ -120,11 +115,11 @@ On success the route returns `AgentResponse`:
 }
 ```
 
-`agent_id` carries the v3 session ID (the field name is unchanged for wire compatibility). It is what `LandingPage` later passes to `/api/stop-conversation`, which calls `client.v3.sessions.stop({ agentSessionId: agent_id })`. Interrupt, speak, and think are not available on Platform sessions.
+`agent_id` carries the v3 session ID (the field name is unchanged for wire compatibility). It is what `LandingPage` later passes to `/api/stop-conversation`, which calls `client.sessions.stop({ agentSessionId: agent_id })`. Interrupt, speak, and think are not available on Platform sessions.
 
 ## Verification
 
-`scripts/verify-api-contracts.ts` mocks `Agent.prototype.createEphemeralSession` and asserts:
+`scripts/verify-api-contracts.ts` stubs HTTP for inline sessions, saving, retrieval and saved sessions and asserts:
 
 - Missing `channel_name` or `requester_id` → `400`.
 - Mocked success → `200` with `agent_id` (the mocked session ID), `create_ts`, `state`.

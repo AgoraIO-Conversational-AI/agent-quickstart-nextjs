@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { AgoraClient, Area, V3Error } from 'agora-agents';
+import { createClient } from '@/lib/rtc-agent';
+import { V3Error } from 'agora-agents';
 import { StopConversationRequest } from '@/types/conversation';
 
 function isSessionAlreadyStoppingOrStopped(error: unknown): boolean {
@@ -26,23 +27,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const appId = process.env.NEXT_PUBLIC_AGORA_APP_ID;
-    const appCertificate = process.env.NEXT_AGORA_APP_CERTIFICATE;
-    if (!appId || !appCertificate) {
-      throw new Error(
-        'Missing Agora configuration. Set NEXT_PUBLIC_AGORA_APP_ID and NEXT_AGORA_APP_CERTIFICATE.',
-      );
-    }
-
-    // The v3 preview session API is only available in Area.US.
-    const client = new AgoraClient({
-      area: Area.US,
-      appId,
-      appCertificate,
-    });
+    const client = createClient();
     try {
       // agent_id carries the session ID returned by /api/invite-agent.
-      await client.v3.sessions.stop({ agentSessionId: agent_id });
+      await client.sessions.stop({ agentSessionId: agent_id });
     } catch (error) {
       if (isSessionAlreadyStoppingOrStopped(error)) {
         // Treat stop as idempotent: agent is already exiting (or gone).

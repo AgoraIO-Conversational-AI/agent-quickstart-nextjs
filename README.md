@@ -101,12 +101,27 @@ Defined in [`env.local.example`](env.local.example).
 | `NEXT_PUBLIC_AGORA_APP_ID`   |    ✅    | Agora Console → Project → App ID.                                |
 | `NEXT_AGORA_APP_CERTIFICATE` |    ✅    | Agora Console → Project → App Certificate. **Server-side only.** |
 
-The default agent configuration in [`app/api/invite-agent/route.ts`](app/api/invite-agent/route.ts) uses Agora-managed STT, LLM, and TTS, so no extra vendor API keys are required for the base quickstart.
+The default agent configuration in [`lib/rtc-agent.ts`](lib/rtc-agent.ts) uses Agora-managed STT, LLM, and TTS, so no extra vendor API keys are required for the base quickstart.
+
+### Run Ada inline or save her once
+
+Leave `AGORA_SAVED_AGENT_ID` unset to run the local configuration through
+`agent.createSession(...).start()`. This sends the agent inline for each RTC call.
+
+To reuse the same configuration across calls, run `pnpm save-agent` once.
+This calls `agent.save({ name: 'Ada' })` and creates a new agent in your Agora
+project. Copy the printed `AGORA_SAVED_AGENT_ID=...` line into `.env.local`
+and restart Next.js. You can also use an existing agent ID from that project.
+
+The invite route loads the agent with `SavedAgent.get(client, savedId)` and
+starts a session by ID. Local edits won't change the saved agent. Clear the
+setting to try local changes again. Both modes use the same RTC credentials.
+Use secret references for saved BYOK configurations.
 
 ### SDK version and v3 preview
 
-- This branch pins the v3 preview release of the server SDK, `agora-agents@3.0.0-alpha.4`, which includes `generateClientToken`.
-- Agents start as ephemeral v3 sessions (`agent.createEphemeralSession`). The v3 session API is a preview and is **US-only**, so both API routes use `Area.US`.
+- This branch pins the v3 SDK source revision of the server SDK, `agora-agents@780ccfc`, which includes `generateClientToken`.
+- By default, agents start as ephemeral v3 sessions (`agent.createSession`). The v3 session API is a preview and is **US-only**, so both API routes use `Area.US`.
 - On v3 sessions RTM is the only data channel and is always on. Transcripts and agent state arrive over RTM; agent metrics and error events are not delivered in this preview.
 
 ## Commands
@@ -149,14 +164,14 @@ The browser fetches a combined RTC + RTM token (`generateClientToken`, no ConvoA
 ## How It Works
 
 1. The browser requests an RTC + RTM token from `/api/generate-agora-token`. The token cannot call the Conversational AI REST API.
-2. The backend starts an ephemeral v3 agent session with `/api/invite-agent` and returns the session ID as `agent_id`.
+2. The backend starts an ephemeral or saved v3 RTC session with `/api/invite-agent` and returns the session ID as `agent_id`.
 3. The browser joins the channel and publishes mic audio.
 4. The client receives transcript and agent state events over RTM.
 5. On end, the client calls `/api/stop-conversation` (which stops the session by ID), logs out RTM, and unmounts the call view so Agora React hooks clean up RTC publish/join and the local microphone track.
 
 ## Optional BYOK
 
-The base `.env.local` contract contains only Agora credentials. If you are migrating from a supported provider, uncomment the matching snippet in [`app/api/invite-agent/route.ts`](app/api/invite-agent/route.ts) and add its variables to your local environment.
+The base `.env.local` contract contains only Agora credentials. If you are migrating from a supported provider, uncomment the matching snippet in [`lib/rtc-agent.ts`](lib/rtc-agent.ts) and add its variables to your local environment.
 
 ```bash
 # Deepgram STT
@@ -174,7 +189,7 @@ NEXT_ELEVENLABS_VOICE_ID=...
 ## Repo Map
 
 - `app/api/generate-agora-token/route.ts` — issues RTC + RTM tokens (no ConvoAI service)
-- `app/api/invite-agent/route.ts` — starts the ephemeral v3 agent session and configures the pipeline
+- `app/api/invite-agent/route.ts` — starts the ephemeral v3 agent session
 - `app/api/stop-conversation/route.ts` — stops the agent session
 - `components/LandingPage.tsx` — entry point: token fetch, RTM login, conversation lifecycle
 - `components/ConversationComponent.tsx` — RTC client, transcript state, `AGENT_METRICS`, mic release

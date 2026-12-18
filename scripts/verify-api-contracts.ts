@@ -1,5 +1,5 @@
 import { inflateSync } from 'node:zlib';
-import { AgoraClient, Agent, Area, V3Error } from 'agora-agents';
+import { AgoraClient, Area, V3Error } from 'agora-agents';
 import { NextRequest } from 'next/server';
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -309,82 +309,60 @@ async function verifyInviteAgentValidation() {
 
 async function verifyInviteAgentSuccess() {
   const { POST: inviteAgent } = await import('../app/api/invite-agent/route');
-  const originalCreateEphemeralSession = Agent.prototype.createEphemeralSession;
-  type CapturedSessionConfig = {
-    channel?: string;
-    agentUid?: string;
-    remoteUids?: string[];
-    audioScenario?: string;
+  const { buildAgent, createClient } = await import('../lib/rtc-agent');
+  const originalFetch = globalThis.fetch;
+  process.env.AGORA_AGENTS_V3_BASE_URL = 'http://127.0.0.1:1';
+  const savedId = 'f68120d5-7990-401b-ab36-81f3c9c5d928';
+  const paths: string[] = [];
+  const bodies: Record<string, unknown>[] = [];
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const path = new URL(request.url).pathname.replace(
+      `/conversational-ai/v1/projects/${process.env.NEXT_PUBLIC_AGORA_APP_ID}`, '',
+    );
+    paths.push(request.method + ' ' + path);
+    if (request.method === 'POST') bodies.push(await request.json());
+    if (path.startsWith('/agents')) {
+      return Response.json({ agent_id: savedId, agent_name: 'Ada' }, {
+        status: request.method === 'POST' ? 201 : 200,
+        headers: { ETag: '"rev1"' },
+      });
+    }
+    return Response.json({ agent_session_id: 'session-id', create_ts: 1, status: 'RUNNING' });
   };
-  let capturedSessionConfig: CapturedSessionConfig | null = null;
-  let capturedAgent: Agent | null = null;
-
-  Agent.prototype.createEphemeralSession = function (
-    this: Agent,
-    sessionConfig: unknown,
-  ) {
-    capturedAgent = this;
-    capturedSessionConfig = sessionConfig as CapturedSessionConfig;
-    return {
-      start: async () => 'mock-session-id',
-    };
-  } as unknown as typeof Agent.prototype.createEphemeralSession;
-
-  try {
-    const request = new NextRequest('http://localhost:3000/api/invite-agent', {
-      body: JSON.stringify({
-        requester_id: 'user-4321',
-        channel_name: 'test-channel',
-      }),
+  async function invite() {
+    const response = await inviteAgent(new NextRequest('http://localhost/api/invite-agent', {
+      body: JSON.stringify({ requester_id: '4321', channel_name: 'test-channel' }),
       method: 'POST',
-    });
-    const response = await inviteAgent(request);
+    }));
     const body = await getJson(response);
-
-    assert(
-      response.status === 200,
-      'POST /api/invite-agent should return 200 on success',
-    );
-    assert(
-      body.agent_id === 'mock-session-id',
-      'POST /api/invite-agent should return the started session id',
-    );
-    assert(
-      body.state === 'RUNNING',
-      'POST /api/invite-agent should return RUNNING state',
-    );
-    assert(
-      capturedSessionConfig !== null,
-      'POST /api/invite-agent should call createEphemeralSession',
-    );
-    const sessionConfig = capturedSessionConfig as CapturedSessionConfig;
-
-    assert(
-      sessionConfig.channel === 'test-channel',
-      'POST /api/invite-agent should pass the requested channel to createEphemeralSession',
-    );
-    assert(
-      sessionConfig.agentUid === '123456',
-      'POST /api/invite-agent should use the shared default agent UID',
-    );
-    assert(
-      JSON.stringify(sessionConfig.remoteUids) ===
-        JSON.stringify(['user-4321']),
-      'POST /api/invite-agent should scope the session to the requesting user',
-    );
-    assert(
-      sessionConfig.audioScenario === 'chorus',
-      'POST /api/invite-agent should request the chorus audio scenario',
-    );
-    // v3 rejects legacy RTM/data-channel switches; the agent config must not carry them.
-    const agentConfig = (capturedAgent as Agent | null)?.config;
-    assert(
-      agentConfig?.advancedFeatures === undefined &&
-        agentConfig?.parameters === undefined,
-      'POST /api/invite-agent should not set advancedFeatures or parameters',
-    );
+    assert(response.ok && body.agent_id === 'session-id' && body.state === 'RUNNING',
+      'Both modes must return the runtime session ID');
+  }
+  try {
+    delete process.env.AGORA_SAVED_AGENT_ID;
+    await invite();
+    const saved = await buildAgent(createClient()).save({ name: 'Ada' });
+    process.env.AGORA_SAVED_AGENT_ID = saved.id;
+    await invite();
+    assert(paths.join(',') === `POST /sessions/ephemeral,POST /agents,GET /agents/${savedId},POST /sessions`,
+      'Unexpected RTC requests ' + paths.join(','));
+    const [ephemeral, config, stored] = bodies;
+    assert(ephemeral.agent && !ephemeral.agent_id && config.agent_name === 'Ada', 'Expected inline and save payloads');
+    assert(stored.agent_id === savedId && !stored.agent, 'Saved session should reference the saved ID');
+    for (const payload of [ephemeral, stored]) {
+      const rtc = payload.transport as Record<string, unknown>;
+      assert(rtc.type === 'rtc' && rtc.channel === 'test-channel' && rtc.uid === '123456' &&
+        JSON.stringify(rtc.subscribe_uids) === '["4321"]' && rtc.audio_scenario === 'chorus',
+        'Unexpected RTC transport');
+    }
+    for (const agent of [ephemeral.agent as Record<string, unknown>, config]) {
+      assert(agent.greeting && agent.pipeline && !agent.advanced_features && !agent.parameters,
+        'Expected v3 agent configuration');
+    }
   } finally {
-    Agent.prototype.createEphemeralSession = originalCreateEphemeralSession;
+    globalThis.fetch = originalFetch;
+    delete process.env.AGORA_SAVED_AGENT_ID;
   }
 }
 
@@ -411,14 +389,14 @@ async function verifyStopConversationValidation() {
   );
 }
 
-type SessionsApi = AgoraClient['v3']['sessions'];
+type SessionsApi = AgoraClient['sessions'];
 
 async function withMockedSessionStop(
   stop: (request: { agentSessionId: string }) => Promise<unknown>,
   run: () => Promise<void>,
 ) {
   const sessionsPrototype = Object.getPrototypeOf(
-    new AgoraClient({ area: Area.US, appId: 'x', appCertificate: 'y' }).v3.sessions,
+    new AgoraClient({ area: Area.US, appId: 'x', appCertificate: 'y' }).sessions,
   ) as SessionsApi;
   const originalStop = sessionsPrototype.stop;
   sessionsPrototype.stop = stop as SessionsApi['stop'];

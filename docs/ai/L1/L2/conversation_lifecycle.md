@@ -18,7 +18,7 @@ The correctness target is single-init, predictable teardown, and no leaked RTM/R
 1. User clicks start in `QuickstartPreCallCard`.
 2. `LandingPage.handleStartConversation` calls `GET /api/generate-agora-token`.
 3. In parallel:
-- `POST /api/invite-agent` starts an ephemeral v3 agent session and returns its session ID as `agent_id`.
+- `POST /api/invite-agent` starts an ephemeral or saved v3 RTC session and returns its session ID as `agent_id`.
 - RTM client is created, logs in with token, subscribes to channel.
 4. On success, `agoraData` + `rtmClient` are stored and `ConversationComponent` mounts.
 5. `useJoin` and `useLocalMicrophoneTrack` remain gated by `isReady` StrictMode guard.
@@ -45,7 +45,7 @@ Breaking this guard causes duplicate client/track/toolkit initialization pattern
 ## Teardown Sequence
 
 1. If `agentId` exists, call `POST /api/stop-conversation`.
-2. Stop route calls `client.v3.sessions.stop({ agentSessionId: agent_id })` and treats 404 and 409 `TaskNotRunning`/`TaskConflict` as already stopped (`{ success: true, state: 'already-stopping' }`).
+2. Stop route calls `client.sessions.stop({ agentSessionId: agent_id })` and treats 404 and 409 `TaskNotRunning`/`TaskConflict` as already stopped (`{ success: true, state: 'already-stopping' }`).
 3. Frontend logs out RTM client and clears RTM state.
 4. `showConversation` reset unmounts conversation view.
 5. `agora-rtc-react` hook ownership handles leave/unpublish/track cleanup after unmount.
@@ -62,5 +62,5 @@ Breaking this guard causes duplicate client/track/toolkit initialization pattern
 - `components/LandingPage.tsx`: bootstrap orchestration and renewal callback.
 - `components/ConversationComponent.tsx`: join/toolkit/mic runtime behavior.
 - `app/api/generate-agora-token/route.ts`: RTM-capable token minting via `generateClientToken` (RTC + RTM, no ConvoAI service).
-- `app/api/invite-agent/route.ts`: agent pipeline config.
+- `lib/rtc-agent.ts`: agent pipeline config.
 - `app/api/stop-conversation/route.ts`: idempotent stop semantics.
