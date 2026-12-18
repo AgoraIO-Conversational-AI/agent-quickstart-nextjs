@@ -30,3 +30,5 @@ The Audience column helps agents prioritise: **Use** = consuming the repo behavi
 | [06_interfaces](L1/06_interfaces.md) | API contracts, event payloads, env contracts | Use & Maintain |
 | [07_gotchas](L1/07_gotchas.md) | High-impact pitfalls and known failure modes | Maintain |
 | [08_security](L1/08_security.md) | Secret handling, trust boundaries, auth/token model | Maintain |
+
+The [Platform app](../../platform/README.md) runs independently under `platform/`. Keep its dependencies and server-side Customer ID and Customer Secret separate from the root RTC app.

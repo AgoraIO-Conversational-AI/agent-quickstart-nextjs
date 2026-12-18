@@ -88,3 +88,5 @@ types/               Shared TypeScript route/component contracts
 - [conversation_lifecycle.md](L2/conversation_lifecycle.md) — Cross-file call path during start/stop.
 - [from_scratch_bootstrap.md](L2/from_scratch_bootstrap.md) — Official baseline map for recreating the quickstart recipe.
 - [transcript_pipeline.md](L2/transcript_pipeline.md) — Mapping and rendering flow from toolkit events.
+
+The [Platform app](../../../platform/README.md) runs independently under `platform/`. Keep its dependencies and server-side Customer ID and Customer Secret separate from the root RTC app.

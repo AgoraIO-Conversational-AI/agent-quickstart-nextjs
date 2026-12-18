@@ -1,12 +1,13 @@
 # Agora Conversational AI v3 demo — Next.js
 
+Run the commands below from `platform/`. For the browser voice agent, see the [RTC quickstart](../README.md).
+
 A standalone Next.js application for managing Agora Conversational AI v3
 (preview) resources and testing outbound voice agents. The server uses the
 [`agora-agents`](https://www.npmjs.com/package/agora-agents) SDK
 `3.0.0-alpha.4` low-level v3 client.
 
 > **Preview:** the v3 API and `agora-agents@3.0.0-alpha.4` are pre-release.
-> The `v2` branch keeps the Studio v2 version of this demo.
 
 The application uses Next.js 16 App Router, React 19, TypeScript, and Tailwind
 CSS. Client components provide the Studio workflow, while Node.js route
