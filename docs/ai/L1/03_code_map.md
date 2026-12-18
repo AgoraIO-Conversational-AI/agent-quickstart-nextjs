@@ -18,7 +18,7 @@ types/               Shared TypeScript route/component contracts
 ## API Route Ownership (`app/api`)
 
 - `generate-agora-token/route.ts`: builds RTC+RTM token (no ConvoAI service) via `generateClientToken` from `agora-agents`.
-- `invite-agent/route.ts`: validates input/env, selects inline or saved configuration, and starts a v3 RTC session (`createSession`); returns the session ID as `agent_id`.
+- `invite-agent/route.ts`: validates input/env, builds the inline configuration, and starts a v3 RTC session (`createSession`); returns the session ID as `agent_id`.
 - `stop-conversation/route.ts`: stops the session via `client.sessions.stop` and handles idempotent already-stopping cases (404, 409 `TaskNotRunning`/`TaskConflict`).
 - `chat/completions/route.ts`: optional OpenAI-compatible SSE proxy for custom LLM path.
 

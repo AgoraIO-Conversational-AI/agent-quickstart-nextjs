@@ -309,60 +309,32 @@ async function verifyInviteAgentValidation() {
 
 async function verifyInviteAgentSuccess() {
   const { POST: inviteAgent } = await import('../app/api/invite-agent/route');
-  const { buildAgent, createClient } = await import('../lib/rtc-agent');
   const originalFetch = globalThis.fetch;
-  process.env.AGORA_AGENTS_V3_BASE_URL = 'http://127.0.0.1:1';
-  const savedId = 'f68120d5-7990-401b-ab36-81f3c9c5d928';
-  const paths: string[] = [];
-  const bodies: Record<string, unknown>[] = [];
+  let starts = 0;
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
-    const path = new URL(request.url).pathname.replace(
-      `/conversational-ai/v1/projects/${process.env.NEXT_PUBLIC_AGORA_APP_ID}`, '',
-    );
-    paths.push(request.method + ' ' + path);
-    if (request.method === 'POST') bodies.push(await request.json());
-    if (path.startsWith('/agents')) {
-      return Response.json({ agent_id: savedId, agent_name: 'Ada' }, {
-        status: request.method === 'POST' ? 201 : 200,
-        headers: { ETag: '"rev1"' },
-      });
-    }
+    assert(request.method === 'POST' && new URL(request.url).pathname ===
+      `/conversational-ai/v1/projects/${process.env.NEXT_PUBLIC_AGORA_APP_ID}/sessions/ephemeral`,
+      'RTC invitations must only start ephemeral sessions');
+    const { transport, agent, agent_id } = await request.json();
+    assert(transport.type === 'rtc' && transport.channel === 'test-channel' && transport.uid === '123456' &&
+      JSON.stringify(transport.subscribe_uids) === '["4321"]' && transport.audio_scenario === 'chorus',
+      'Unexpected RTC transport');
+    assert(!agent_id && agent.greeting && agent.pipeline && !agent.advanced_features && !agent.parameters,
+      'Expected inline v3 agent configuration');
+    starts++;
     return Response.json({ agent_session_id: 'session-id', create_ts: 1, status: 'RUNNING' });
   };
-  async function invite() {
+  try {
     const response = await inviteAgent(new NextRequest('http://localhost/api/invite-agent', {
       body: JSON.stringify({ requester_id: '4321', channel_name: 'test-channel' }),
       method: 'POST',
     }));
     const body = await getJson(response);
-    assert(response.ok && body.agent_id === 'session-id' && body.state === 'RUNNING',
-      'Both modes must return the runtime session ID');
-  }
-  try {
-    delete process.env.AGORA_SAVED_AGENT_ID;
-    await invite();
-    const saved = await buildAgent(createClient()).save({ name: 'Ada' });
-    process.env.AGORA_SAVED_AGENT_ID = saved.id;
-    await invite();
-    assert(paths.join(',') === `POST /sessions/ephemeral,POST /agents,GET /agents/${savedId},POST /sessions`,
-      'Unexpected RTC requests ' + paths.join(','));
-    const [ephemeral, config, stored] = bodies;
-    assert(ephemeral.agent && !ephemeral.agent_id && config.agent_name === 'Ada', 'Expected inline and save payloads');
-    assert(stored.agent_id === savedId && !stored.agent, 'Saved session should reference the saved ID');
-    for (const payload of [ephemeral, stored]) {
-      const rtc = payload.transport as Record<string, unknown>;
-      assert(rtc.type === 'rtc' && rtc.channel === 'test-channel' && rtc.uid === '123456' &&
-        JSON.stringify(rtc.subscribe_uids) === '["4321"]' && rtc.audio_scenario === 'chorus',
-        'Unexpected RTC transport');
-    }
-    for (const agent of [ephemeral.agent as Record<string, unknown>, config]) {
-      assert(agent.greeting && agent.pipeline && !agent.advanced_features && !agent.parameters,
-        'Expected v3 agent configuration');
-    }
+    assert(starts === 1 && response.ok && body.agent_id === 'session-id' && body.state === 'RUNNING',
+      'Return the session ID from a single ephemeral start');
   } finally {
     globalThis.fetch = originalFetch;
-    delete process.env.AGORA_SAVED_AGENT_ID;
   }
 }
 

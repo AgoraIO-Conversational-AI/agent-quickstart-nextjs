@@ -8,7 +8,6 @@
     "node": ">=22"
   },
   "scripts": {
-    "save-agent": "node --env-file-if-exists=.env.local --import tsx scripts/save-agent.ts",
     "doctor": "node scripts/doctor.mjs",
     "dev": "next dev",
     "build": "next build",

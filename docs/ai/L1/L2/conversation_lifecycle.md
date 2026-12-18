@@ -18,7 +18,7 @@ The correctness target is single-init, predictable teardown, and no leaked RTM/R
 1. User clicks start in `QuickstartPreCallCard`.
 2. `LandingPage.handleStartConversation` calls `GET /api/generate-agora-token`.
 3. In parallel:
-- `POST /api/invite-agent` starts an ephemeral or saved v3 RTC session and returns its session ID as `agent_id`.
+- `POST /api/invite-agent` starts an ephemeral v3 RTC session and returns its session ID as `agent_id`.
 - RTM client is created, logs in with token, subscribes to channel.
 4. On success, `agoraData` + `rtmClient` are stored and `ConversationComponent` mounts.
 5. `useJoin` and `useLocalMicrophoneTrack` remain gated by `isReady` StrictMode guard.

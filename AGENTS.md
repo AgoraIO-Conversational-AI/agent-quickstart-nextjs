@@ -58,7 +58,7 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 ## Key Files
 
 - `app/api/generate-agora-token/route.ts`: issues RTC + RTM tokens (no ConvoAI service) for the browser user via `generateClientToken`.
-- `app/api/invite-agent/route.ts`: starts an ephemeral or saved v3 RTC session and returns its session ID as `agent_id`; edit `lib/rtc-agent.ts` for system prompt, VAD, model, or voice changes.
+- `app/api/invite-agent/route.ts`: starts an ephemeral v3 RTC session and returns its session ID as `agent_id`; edit `lib/rtc-agent.ts` for system prompt, VAD, model, or voice changes.
 - `app/api/stop-conversation/route.ts`: stops the session by ID with `client.sessions.stop`; treats 404 and 409 `TaskNotRunning`/`TaskConflict` as already stopped.
 - `app/api/chat/completions/route.ts`: optional OpenAI-compatible SSE proxy for a custom LLM (not wired by default).
 - `components/LandingPage.tsx`: session bootstrap, RTM setup, provider wiring, and conversation lifecycle.

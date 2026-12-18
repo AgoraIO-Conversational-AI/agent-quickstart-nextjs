@@ -4,7 +4,7 @@
 
 ## Where It Lives
 
-The invite route runs the local configuration in `lib/rtc-agent.ts` inline by default. Run `pnpm save-agent` once and set `AGORA_SAVED_AGENT_ID` in `.env.local` to use `SavedAgent.get` and start by ID instead.
+The invite route runs the local configuration in `lib/rtc-agent.ts` inline. Its commented example shows how to save once outside the request handler.
 
 ## Top-Level Constants
 
@@ -119,7 +119,7 @@ On success the route returns `AgentResponse`:
 
 ## Verification
 
-`scripts/verify-api-contracts.ts` stubs HTTP for inline sessions, saving, retrieval and saved sessions and asserts:
+`scripts/verify-api-contracts.ts` stubs HTTP for the ephemeral session and asserts:
 
 - Missing `channel_name` or `requester_id` → `400`.
 - Mocked success → `200` with `agent_id` (the mocked session ID), `create_ts`, `state`.

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ExpiresIn, SavedAgent } from 'agora-agents';
+import { ExpiresIn } from 'agora-agents';
 import { ClientStartRequest, AgentResponse } from '@/types/conversation';
 import { DEFAULT_AGENT_UID } from '@/lib/agora';
 import { buildAgent, createClient } from '@/lib/rtc-agent';
@@ -15,8 +15,13 @@ export async function POST(request: NextRequest) {
     }
 
     const client = createClient();
-    const savedId = process.env.AGORA_SAVED_AGENT_ID?.trim();
-    const agent = savedId ? await SavedAgent.get(client, savedId) : buildAgent(client);
+    const agent = buildAgent(client);
+
+    // Optional: run once in a separate server setup script and store saved.id.
+    // const saved = await buildAgent(client).save({ name: 'Ada' });
+    // To reuse it, import SavedAgent from 'agora-agents' and replace the agent line above:
+    // const agent = await SavedAgent.get(client, savedId);
+
     const session = agent.createSession({
       channel: channel_name,
       agentUid: String(DEFAULT_AGENT_UID),
