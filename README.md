@@ -6,6 +6,10 @@
 
 Build a production-style voice agent in minutes with Next.js and the Agora Conversational AI Engine, including voice agent visualizer ([Agent UIKit](https://agoraio-conversational-ai.github.io/agent-uikit/)), live transcript, and real-time pipeline latency via `AGENT_METRICS` ([Agent Toolkit](https://github.com/AgoraIO-Conversational-AI/agent-client-toolkit-ts)).
 
+> **This is the v2 quickstart.** It uses [Agents SDK v2](https://github.com/AgoraIO/agora-agents-ts/tree/release/v2.x) and still receives fixes. For v3, use the [`v3` branch](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs/tree/v3) until it moves to `main`.
+>
+> The sample uses `Area.US` and global providers. It isn't set up for `Area.CN`.
+
 ## Prerequisites
 
 - [Node.js 22+](https://nodejs.org/en/download/)
@@ -43,10 +47,10 @@ Getting started is quick and easy: install the CLI _(skip if you already have it
    If `agora --help` is not found after install, close and reopen your terminal, then try again. If it still fails, check that the installer-added Agora CLI location is on your shell `PATH`.
 
 2. **Scaffold and run**
-   `agora init` clones the starter, binds an Agora project, and writes `.env.local`. (replace `my-nextjs-demo` with your own project name):
+   These commands clone the starter and write your project's credentials to `.env.local`. (replace `my-nextjs-demo` with a folder name and `<your-project>` with your Agora project name or ID):
 
    ```bash
-   agora init my-nextjs-demo --template nextjs
+   agora quickstart create my-nextjs-demo --template nextjs --ref v2 --project <your-project>
    cd my-nextjs-demo
    pnpm install
    pnpm dev
@@ -61,7 +65,7 @@ If the agent does not join or transcripts do not appear, run **`agora project do
 Use this path if you already cloned **this** repo (for example to contribute or fork):
 
 ```bash
-git clone https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs.git
+git clone --branch v2 https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs.git
 cd agent-quickstart-nextjs
 agora login
 agora project use <your-project>
@@ -98,7 +102,7 @@ The default agent configuration in [`app/api/invite-agent/route.ts`](app/api/inv
 
 ### SDK version
 
-This branch pins `agora-agents` to a vendored pre-release build, `vendor/agora-agents-2.13.0-fb7a392.tgz` (2.13.0 plus `generateClientToken`, [AgoraIO/agora-agents-ts#128](https://github.com/AgoraIO/agora-agents-ts/pull/128)). It will be replaced with the published npm version once released. `.gitignore` un-ignores `vendor/*.tgz` so the tarball is committed.
+This branch uses `agora-agents` `^2.21.0`, which gets v2 updates and never installs v3.
 
 ## Commands
 
