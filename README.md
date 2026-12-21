@@ -113,11 +113,16 @@ This uses the same App ID and App Certificate. Saved BYOK agents need secret ref
 The browser receives the runtime session ID as `agent_id`. The server can call
 `client.sessions.stop({ agentSessionId })` directly, even after a restart.
 Use `client.sessions.get({ agentSessionId })` to check status or
-`client.sessions.list({ status: 'RUNNING', channel })` to find active sessions.
+`client.sessions.list({ status: ['running'], channel })` to find active sessions.
+Session statuses are lowercase (`starting`, `running`, `stopping`, `stopped`, `failed`).
+The same session also supports `client.sessions.speak`, `inject`, and bodyless
+`interrupt` (or `session.say()`, `inject()`, `interrupt()` on the AgentSession handle);
+the quickstart UI does not wire them.
 
 ### SDK version and v3 preview
 
-- This branch pins the v3 SDK source revision of the server SDK, `agora-agents@eb63537`, which includes `generateClientToken`.
+- This branch pins the Clause GA v3 SDK source revision of the server SDK, `agora-agents@53ba4ec`, which includes `generateClientToken`.
+- RTC channel names are limited to 64 UTF-8 bytes; `/api/invite-agent` returns `400` for longer names without calling Agora.
 - By default, agents start as ephemeral v3 sessions (`agent.createSession`). The v3 session API is a preview and is **US-only**, so both API routes use `Area.US`.
 - On v3 sessions RTM is the only data channel and is always on. Transcripts and agent state arrive over RTM; agent metrics and error events are not delivered in this preview.
 

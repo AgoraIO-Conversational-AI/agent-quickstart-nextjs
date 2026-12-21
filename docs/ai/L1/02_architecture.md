@@ -55,7 +55,7 @@ Agora Cloud
 - `agora-rtc-react` / `agora-rtc-sdk-ng` for media transport.
 - `agora-rtm` for data channel.
 - `agora-agent-client-toolkit` and `agora-agent-uikit` for conversation logic/UI.
-- `agora-agents` (v3 preview `eb63537`) for client tokens and v3 session lifecycle.
+- `agora-agents` (Clause GA v3 SDK `53ba4ec`) for client tokens and v3 session lifecycle.
 
 ## Deployment Modes
 

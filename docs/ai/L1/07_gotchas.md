@@ -8,7 +8,9 @@
 - Adding `advancedFeatures` (`enable_rtm`, `enable_tools`) or `parameters` (`data_channel`, `enable_metrics`, `enable_error_message`, `audio_scenario`) to the agent makes v3 reject the session.
 - The v3 session API preview is US-only; a non-US `Area` on the `AgoraClient` fails.
 - Agent metrics and agent error events are not delivered on v3 preview sessions; an empty latency header is expected, not a regression.
-- Interrupt, speak, and think are not available on Platform (v3) sessions.
+- Platform (v3) sessions support `speak` (512 UTF-8 byte cap), `inject`, and bodyless `interrupt`, which return a `SessionActionReceipt`; `think` is not available. The quickstart does not wire them.
+- Session statuses are lowercase (`running`, `stopping`, `stopped`, `failed`); match them case-insensitively if you read older logs.
+- RTC channel names are capped at 64 UTF-8 bytes and integer UIDs at `2147483647`; the SDK rejects larger values before any request.
 - Removing `isReady` guard can trigger StrictMode double-initialization and duplicate/missing tracks.
 - Manual `client.leave()` conflicts with `useJoin` cleanup contract.
 - Manual `localMicrophoneTrack.close()` conflicts with hook-owned lifecycle.

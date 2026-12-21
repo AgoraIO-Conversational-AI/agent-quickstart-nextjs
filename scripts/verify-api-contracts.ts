@@ -323,7 +323,21 @@ async function verifyInviteAgentSuccess() {
     assert(!agent_id && agent.greeting && agent.pipeline && !agent.advanced_features && !agent.parameters,
       'Expected inline v3 agent configuration');
     starts++;
-    return Response.json({ agent_session_id: 'session-id', create_ts: 1, status: 'RUNNING' });
+    // Clause GA: 201 Created with the unified, lowercase Session shape.
+    return Response.json(
+      {
+        agent_session_id: 'session-id',
+        agent_name: 'ephemeral',
+        agent_id: null,
+        status: 'running',
+        create_ts: 1,
+        start_ts: 1,
+        stop_ts: null,
+        labels: null,
+        failure: null,
+      },
+      { status: 201 },
+    );
   };
   try {
     const response = await inviteAgent(new NextRequest('http://localhost/api/invite-agent', {
@@ -331,8 +345,31 @@ async function verifyInviteAgentSuccess() {
       method: 'POST',
     }));
     const body = await getJson(response);
-    assert(starts === 1 && response.ok && body.agent_id === 'session-id' && body.state === 'RUNNING',
-      'Return the session ID from a single ephemeral start');
+    assert(starts === 1 && response.ok && body.agent_id === 'session-id' && body.state === 'running',
+      'Return the session ID and lowercase status from a single ephemeral start');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+async function verifyInviteAgentRejectsOversizedChannel() {
+  const { POST: inviteAgent } = await import('../app/api/invite-agent/route');
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests++;
+    return Response.json({}, { status: 500 });
+  };
+  try {
+    // RTC channel names are capped at 64 UTF-8 bytes; the SDK rejects longer ones before any request.
+    const response = await inviteAgent(new NextRequest('http://localhost/api/invite-agent', {
+      body: JSON.stringify({ requester_id: '4321', channel_name: 'é'.repeat(33) }),
+      method: 'POST',
+    }));
+    const body = await getJson(response);
+    assert(response.status === 400 && requests === 0 && typeof body.error === 'string' &&
+      body.error.includes('64 UTF-8 bytes'),
+      'POST /api/invite-agent should reject a channel over 64 UTF-8 bytes with 400 and no API call');
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -394,7 +431,14 @@ async function verifyStopConversationSuccess() {
   await withMockedSessionStop(
     async ({ agentSessionId }) => {
       stoppedSessionId = agentSessionId;
-      return {};
+      // Clause GA: stop returns the Session, usually still 'stopping'.
+      return {
+        agent_session_id: agentSessionId,
+        status: 'stopping',
+        create_ts: 1,
+        stop_ts: null,
+        failure: null,
+      };
     },
     async () => {
       const response = await stopConversation(stopRequest('mock-session-id'));
@@ -411,6 +455,10 @@ async function verifyStopConversationSuccess() {
       assert(
         stoppedSessionId === 'mock-session-id',
         'POST /api/stop-conversation should stop the requested session id',
+      );
+      assert(
+        body.state === 'stopping',
+        'POST /api/stop-conversation should report the returned GA session status',
       );
     },
   );
@@ -451,6 +499,7 @@ async function main() {
   await verifyChatCompletionsSseDone();
   await verifyInviteAgentValidation();
   await verifyInviteAgentSuccess();
+  await verifyInviteAgentRejectsOversizedChannel();
   await verifyStopConversationValidation();
   await verifyStopConversationSuccess();
   await verifyStopConversationAlreadyStopped();

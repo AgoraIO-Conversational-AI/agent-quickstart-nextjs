@@ -32,10 +32,10 @@ Body (`ClientStartRequest`):
 Success (`AgentResponse`):
 
 ```json
-{ "agent_id": "...", "create_ts": 1710000000, "state": "RUNNING" }
+{ "agent_id": "...", "create_ts": 1710000000, "state": "running" }
 ```
 
-Validation failures return `400`; server failures return `500`.
+`state` is the local AgentSession status after start (`starting` or `running`); the API answers `201` with a lowercase GA `Session`. Validation failures return `400`, including SDK validation such as a channel name over 64 UTF-8 bytes; server failures return `500`.
 
 `agent_id` carries the v3 session ID returned by `session.start()` on an ephemeral session (`agent.createSession`). The field name is unchanged for wire compatibility.
 
@@ -45,7 +45,7 @@ Body (`StopConversationRequest`): `{ "agent_id": "..." }` (the session ID). The 
 
 Responses:
 
-- `{ "success": true }`
+- `{ "success": true, "state": "stopping" }` — `state` is the returned GA session status; stop is asynchronous, so it is usually `stopping`
 - `{ "success": true, "state": "already-stopping" }` when the stop call returns 404 or 409 `TaskNotRunning`/`TaskConflict`
 - `{ "error": string }` on failure
 

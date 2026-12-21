@@ -19,6 +19,7 @@ export interface StopConversationRequest {
 export interface AgentResponse {
   agent_id: string;
   create_ts: number;
+  /** Local AgentSession status after start: 'starting' or 'running'. */
   state: string;
 }
 

@@ -28,9 +28,11 @@ export async function POST(request: Request) {
     }
 
     const client = createClient();
+    let state: string | undefined;
     try {
-      // agent_id carries the session ID returned by /api/invite-agent.
-      await client.sessions.stop({ agentSessionId: agent_id });
+      // agent_id carries the session ID returned by /api/invite-agent. Stop is
+      // asynchronous: the returned session is usually still 'stopping'.
+      ({ status: state } = await client.sessions.stop({ agentSessionId: agent_id }));
     } catch (error) {
       if (isSessionAlreadyStoppingOrStopped(error)) {
         // Treat stop as idempotent: agent is already exiting (or gone).
@@ -39,7 +41,7 @@ export async function POST(request: Request) {
       throw error;
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, state });
   } catch (error) {
     console.error('Error stopping conversation:', error);
     return NextResponse.json(

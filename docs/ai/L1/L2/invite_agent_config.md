@@ -111,11 +111,11 @@ On success the route returns `AgentResponse`:
 {
   "agent_id": "string",
   "create_ts": 1700000000,
-  "state": "RUNNING"
+  "state": "running"
 }
 ```
 
-`agent_id` carries the v3 session ID (the field name is unchanged for wire compatibility). It is what `LandingPage` later passes to `/api/stop-conversation`, which calls `client.sessions.stop({ agentSessionId: agent_id })`. Interrupt, speak, and think are not available on Platform sessions.
+`agent_id` carries the v3 session ID (the field name is unchanged for wire compatibility). It is what `LandingPage` later passes to `/api/stop-conversation`, which calls `client.sessions.stop({ agentSessionId: agent_id })`. `state` is the local session status after the `201` start (`starting` or `running`). Platform sessions support `speak`, `inject`, and `interrupt`; `think` is not available.
 
 ## Verification
 

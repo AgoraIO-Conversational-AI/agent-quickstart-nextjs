@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ExpiresIn } from 'agora-agents';
+import { ExpiresIn, V3ValidationError } from 'agora-agents';
 import { ClientStartRequest, AgentResponse } from '@/types/conversation';
 import { DEFAULT_AGENT_UID } from '@/lib/agora';
 import { buildAgent, createClient } from '@/lib/rtc-agent';
@@ -33,15 +33,20 @@ export async function POST(request: NextRequest) {
       debug: false, // enable debug to show restful API calls in the console
     });
 
-    // start() returns the session ID, which the stop route needs.
+    // start() returns the session ID, which the stop route needs. The API answers
+    // 201 with a lowercase GA status; session.status is 'starting' or 'running'.
     const sessionId = await session.start();
 
     return NextResponse.json({
       agent_id: sessionId,
       create_ts: Math.floor(Date.now() / 1000),
-      state: 'RUNNING',
+      state: session.status,
     } as AgentResponse);
   } catch (error) {
+    // The SDK rejects invalid input locally, for example a channel name over 64 UTF-8 bytes.
+    if (error instanceof V3ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error('Error starting conversation:', error);
     return NextResponse.json(
       {
