@@ -8,7 +8,7 @@
 - `pnpm` package manager.
 - Agora CLI (`agora`) for project binding and environment bootstrap.
 - Agora project with Conversational AI enabled.
-- `agora-agents` 3.0.0 is pinned to source revision `516d531` in `package.json` until it is published to npm.
+- `agora-agents` 3.0.0 (`^3.0.0` in `package.json`; install with `pnpm add agora-agents@3`).
 - The client's `area` is optional; the default is the global v3 API at `https://agents.api.agora.io`.
 
 Install the Agora CLI from the root `README.md` instructions. On Windows, use the PowerShell installer first; if it fails, run the shell installer from Git Bash and then verify with `agora --help`.

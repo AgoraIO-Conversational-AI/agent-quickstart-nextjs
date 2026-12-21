@@ -24,8 +24,8 @@ importers:
         specifier: 1.1.0
         version: 1.1.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(agora-agent-client-toolkit-react@1.2.0(agora-agent-client-toolkit@2.10.0(agora-rtc-sdk-ng@4.24.3)(agora-rtm@2.2.3(agora-rtc-sdk-ng@4.24.3)))(agora-rtc-react@2.5.1(react@19.2.4))(react@19.2.4))(agora-agent-client-toolkit@2.10.0(agora-rtc-sdk-ng@4.24.3)(agora-rtm@2.2.3(agora-rtc-sdk-ng@4.24.3)))(agora-rtc-react@2.5.1(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       agora-agents:
-        specifier: github:AgoraIO/agora-agents-ts#516d53188a9bf1c89e699471a0b52898ffa0eb73
-        version: https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/516d53188a9bf1c89e699471a0b52898ffa0eb73
+        specifier: ^3.0.0
+        version: 3.0.0
       agora-rtc-react:
         specifier: ^2.5.1
         version: 2.5.1(react@19.2.4)
@@ -1288,9 +1288,8 @@ packages:
       agora-rtm-sdk:
         optional: true
 
-  agora-agents@https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/516d53188a9bf1c89e699471a0b52898ffa0eb73:
-    resolution: {tarball: https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/516d53188a9bf1c89e699471a0b52898ffa0eb73}
-    version: 3.0.0
+  agora-agents@3.0.0:
+    resolution: {integrity: sha512-UdQMlh7NG341MZNSlTt6EatPn28S87xF+qtMoygJFgxMZ3PTKZqaqDRVLG0bQ6b0MAIG378mfd1gJfh8dSAbWw==}
     engines: {node: '>=18.0.0'}
 
   agora-rtc-react@2.5.1:
@@ -3967,7 +3966,7 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  agora-agents@https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/516d53188a9bf1c89e699471a0b52898ffa0eb73:
+  agora-agents@3.0.0:
     dependencies:
       agora-token: 2.0.7
 

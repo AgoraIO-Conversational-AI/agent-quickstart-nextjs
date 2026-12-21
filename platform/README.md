@@ -4,9 +4,8 @@ Run the commands below from `platform/`. For the browser voice agent, see the [R
 
 A standalone Next.js application for managing Agora Conversational AI v3
 resources and testing outbound voice agents. The server uses the
-[`agora-agents`](https://www.npmjs.com/package/agora-agents) 3.0.0 SDK, pinned
-to source revision `516d531`. Replace the pin with the released `3.0.0` once it
-is published to npm.
+[`agora-agents`](https://www.npmjs.com/package/agora-agents) 3.0.0 SDK
+(`agora-agents@3`).
 
 The application uses Next.js 16 App Router, React 19, TypeScript, and Tailwind
 CSS. Client components provide the Studio workflow, while Node.js route

@@ -118,7 +118,7 @@ Use `client.sessions.get({ agentSessionId })` to check status or
 
 ### SDK version
 
-- The app uses `agora-agents` 3.0.0, pinned to source revision `516d531` in both `package.json` and `platform/package.json`. Replace the pin with the released `3.0.0` once it is published to npm.
+- The app uses `agora-agents` 3.0.0 (`^3.0.0` in both `package.json` and `platform/package.json`). To add it to another project, run `pnpm add agora-agents@3`.
 - By default, agents start as ephemeral v3 sessions (`agent.createSession`). The client's `area` is optional and defaults to the global API at `https://agents.api.agora.io`.
 - On v3 sessions RTM is the only data channel and is always on. Transcripts and agent state arrive over RTM; agent metrics and error events are not delivered.
 

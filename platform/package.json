@@ -13,7 +13,7 @@
   "dependencies": {
     "@radix-ui/react-label": "^2.1.8",
     "@radix-ui/react-slot": "^1.2.4",
-    "agora-agents": "github:AgoraIO/agora-agents-ts#516d53188a9bf1c89e699471a0b52898ffa0eb73",
+    "agora-agents": "^3.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "jose": "^6.2.3",

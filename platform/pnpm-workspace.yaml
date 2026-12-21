@@ -1,4 +1,5 @@
 allowBuilds:
-  agora-agents: true
   sharp: true
   unrs-resolver: true
+minimumReleaseAgeExclude:
+  - agora-agents@3.0.0

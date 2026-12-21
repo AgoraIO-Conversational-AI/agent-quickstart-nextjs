@@ -29,7 +29,7 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - Messaging: `agora-rtm` for transcripts and agent state. RTM is the only data channel on v3 sessions and is always on; agent metrics and error events are not delivered on v3 sessions.
 - Toolkit core: `agora-agent-client-toolkit` for `AgoraVoiceAI`, transcript helpers, and turn status
 - UI components: `agora-agent-uikit` for visualizer, transcript, and mic controls
-- Server SDK: `agora-agents` for ephemeral v3 session startup (`createSession`), session stop (`client.sessions.stop`), and client tokens (`generateClientToken`). The app uses version 3.0.0, pinned to source revision `516d531` until it is published to npm.
+- Server SDK: `agora-agents` for ephemeral v3 session startup (`createSession`), session stop (`client.sessions.stop`), and client tokens (`generateClientToken`). The app uses version 3.0.0 (`^3.0.0`).
 - v3 session API: `https://agents.api.agora.io`; the client's `area` is optional and defaults to global
 - API routes: token generation, agent invite, chat, and stop routes live in `app/api`
 - Default agent config: Agora-managed STT, LLM, and TTS; `.env.local` contains only Agora project credentials
