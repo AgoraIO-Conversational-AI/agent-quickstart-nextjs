@@ -42,6 +42,7 @@ import {
   campaignContactsFromText,
   checkStage,
   credentialFields,
+  llmFormValues,
   llmStage,
   llmVendorFromSaved,
   MAX_ARES_KEYWORDS,
@@ -667,7 +668,7 @@ export function AgentStudioPanel({
       const configuredLlmVendor = llmVendorFromSaved(nestedString(llm, ["vendor"]) || "openai");
       setLlmVendor(configuredLlmVendor);
       setLlmProviderValues(
-        providerValuesFromParams("llm", configuredLlmVendor, llm),
+        providerValuesFromParams("llm", configuredLlmVendor, llmFormValues(llm)),
       );
       if (typeof llm.max_history === "number") setMaxHistory(llm.max_history);
       setLlmCredential(choiceFromCredential(llm.credential));

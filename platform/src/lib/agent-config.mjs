@@ -179,6 +179,34 @@ export function llmStage(vendor, values) {
 }
 
 /**
+ * A saved LLM stage as the form's values. The SDKs save the model as `llm.model`,
+ * this app as `llm.params.model`, so offer it to the form under both.
+ * @param {Record<string, unknown>} stage
+ */
+export function llmFormValues(stage) {
+  const params = asRecord(stage.params);
+  const model = stage.model ?? params.model;
+  return model == null ? stage : { ...stage, model, params: { ...params, model } };
+}
+
+/**
+ * Keep one model: change it where it was saved, never in both places.
+ * @param {Record<string, unknown>} patch
+ * @param {Record<string, unknown>} saved
+ * @param {Record<string, unknown>} next
+ */
+function keepOneModelField(patch, saved, next) {
+  const params = { ...asRecord(patch.params) };
+  if (saved.model != null && !("model" in next) && "model" in params) {
+    patch.model = params.model;
+    delete params.model;
+  }
+  if (patch.model != null && asRecord(saved.params).model != null) params.model = null;
+  if (Object.keys(params).length > 0) patch.params = params;
+  else delete patch.params;
+}
+
+/**
  * Clear what the form cannot see but the edit makes invalid: the old provider's
  * settings after a vendor change, and own-key settings after a switch to managed.
  *
@@ -203,6 +231,8 @@ function finishStagePatch(stage, patch, saved, next, replace = false) {
     if (stage !== "tts" && saved.model != null && !("model" in next)) result.model = null;
     // Saved headers are never returned; clear them so they don't reach the new provider.
     if (stage !== "asr" && !("headers" in next)) result.headers = null;
+  } else if (stage === "llm") {
+    keepOneModelField(result, saved, next);
   }
 
   if (asRecord(next.credential).mode === "managed") {
@@ -258,7 +288,10 @@ export function agentUpdatePatch({ saved, baseline, next, speechDefaults }) {
   const pipeline = { ...patch.pipeline };
   for (const stage of STAGES) {
     const changes = pipeline[stage];
-    if (isRecord(changes)) {
+    if (!isRecord(savedPipeline[stage])) {
+      // Nothing saved to change, and the API needs every stage of an edited pipeline.
+      if (isRecord(nextPipeline[stage])) pipeline[stage] = nextPipeline[stage];
+    } else if (isRecord(changes)) {
       pipeline[stage] = finishStagePatch(
         stage,
         changes,

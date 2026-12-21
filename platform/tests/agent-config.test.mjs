@@ -14,6 +14,8 @@ import {
   llmVendorFromSaved,
   ttsFormParams,
   ttsStage,
+  llmFormValues,
+  llmStage,
   managedModels,
   ownKeyCredential,
   supportsManaged,
@@ -205,6 +207,35 @@ test("managed credentials are offered only where the API accepts them", () => {
   }
   assert.deepEqual(managedModels("tts", "openai"), ["tts-1"]);
   assert.deepEqual(withoutOwnKeySettings({ vendor: "minimax", params: { group_id: "1", model: "m" } }).params, { model: "m" });
+});
+
+test("a stage the saved agent lacks is sent whole", () => {
+  const saved = savedAgent();
+  delete saved.pipeline.tts;
+  const next = form({ llm: { ...form().pipeline.llm, max_history: 20 } });
+  assert.deepEqual(update(saved, form(), next), {
+    pipeline: { llm: { max_history: 20 }, tts: next.pipeline.tts },
+  });
+});
+
+test("the LLM model is edited where it was saved", () => {
+  const llm = { ...form().pipeline.llm, model: "gpt-4o-mini", params: { temperature: 0.5 } };
+  assert.equal(llmFormValues(llm).params.model, "gpt-4o-mini");
+  const shown = { ...without(llm, "model"), params: { temperature: 0.5, model: "gpt-4o-mini" } };
+  const edited = { ...shown, params: { ...shown.params, model: "gpt-4.1-mini" } };
+  assert.deepEqual(update(savedAgent({ llm }), form({ llm: shown }), form({ llm: edited })), {
+    pipeline: { llm: { model: "gpt-4.1-mini" } },
+  });
+  const both = { ...llm, params: { model: "old" } };
+  assert.deepEqual(update(savedAgent({ llm: both }), form({ llm: shown }), form({ llm: edited })).pipeline.llm, {
+    model: "gpt-4.1-mini",
+    params: { model: null },
+  });
+  assert.deepEqual(llmStage("custom", { url: "https://x.example", params: {} }), {
+    vendor: "custom",
+    style: "openai",
+    url: "https://x.example",
+  });
 });
 
 test("an edited LLM saved as `google` moves to `vertexai`", () => {
