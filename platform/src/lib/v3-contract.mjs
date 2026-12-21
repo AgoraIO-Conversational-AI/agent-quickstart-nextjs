@@ -177,14 +177,16 @@ async function currentETag(api, ref) {
 }
 
 /**
- * Read an optional `Idempotency-Key` for secret set creation, the only proxied
- * write that uses one. Other operations ignore the header.
+ * Read an optional `Idempotency-Key` for secret set and campaign creation, the
+ * proxied writes that use one. Other operations ignore the header.
  * @param {{resource: string, op: string}} operation
  * @param {Headers} headers
  * @returns {string | undefined}
  */
 export function idempotencyKeyFor(operation, headers) {
-  if (operation.resource !== "secrets" || operation.op !== "create") return undefined;
+  if (operation.op !== "create" || !["secrets", "campaigns"].includes(operation.resource)) {
+    return undefined;
+  }
   return headers.get("idempotency-key")?.trim() || undefined;
 }
 

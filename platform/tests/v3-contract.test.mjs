@@ -151,9 +151,10 @@ async function mockClient(respond) {
   return { client, requests };
 }
 
-test("secret creation forwards an optional Idempotency-Key; other writes ignore it", async () => {
+test("secret and campaign creation forward an optional Idempotency-Key; other writes ignore it", async () => {
   const headers = new Headers({ "Idempotency-Key": " key-1 " });
   assert.equal(idempotencyKeyFor({ resource: "secrets", op: "create" }, headers), "key-1");
+  assert.equal(idempotencyKeyFor({ resource: "campaigns", op: "create" }, headers), "key-1");
   assert.equal(idempotencyKeyFor({ resource: "numbers", op: "create" }, headers), undefined);
   assert.equal(idempotencyKeyFor({ resource: "secrets", op: "update" }, headers), undefined);
   assert.equal(idempotencyKeyFor({ resource: "secrets", op: "create" }, new Headers()), undefined);

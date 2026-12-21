@@ -136,6 +136,12 @@ function secretKeys(set: SecretSetSummary): string[] {
     .filter(Boolean);
 }
 
+// A fresh key per save. Browsers offer randomUUID only on localhost and HTTPS.
+function idempotencyHeaders(): Record<string, string> {
+  const key = crypto.randomUUID?.();
+  return key ? { "Idempotency-Key": key } : {};
+}
+
 function secretReferences(sets: SecretSetSummary[]): string[] {
   return sets.flatMap((set) =>
     secretKeys(set).map((key) => `$secrets.${set.name}.${key}`),
@@ -800,7 +806,7 @@ export function AgentStudioPanel({
         await v3Fetch("secrets", {
           method: "POST",
           // A new key per save, so a retried request cannot create the set twice.
-          headers: { "Idempotency-Key": crypto.randomUUID() },
+          headers: idempotencyHeaders(),
           body: JSON.stringify({
             name: setName,
             secrets: { [keyName]: secretValue },
@@ -1247,6 +1253,7 @@ export function AgentStudioPanel({
     try {
       const created = await v3Fetch<Partial<CampaignSummary>>("campaigns", {
         method: "POST",
+        headers: idempotencyHeaders(),
         body: JSON.stringify({
           name: campaignName.trim(),
           agent_id: selectedAgentId,
