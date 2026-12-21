@@ -15,3 +15,17 @@ export function sessionMatchesAgent(session, id, name) {
   if (session.labels?.agent_id) return session.labels.agent_id === id;
   return Boolean(name) && session.agent_name === name;
 }
+
+/** Whether the session can still be asked to end.
+ * @param {string} [status] */
+export function sessionCanStop(status) {
+  return Boolean(status) && !sessionIsFinal(status) && status?.toLowerCase() !== "stopping";
+}
+
+/** One line for a failed session, for example `runtime_error (openai): Bad key`.
+ * @param {import("./v3-api").SessionFailure | null} [failure] */
+export function failureText(failure) {
+  if (!failure) return "";
+  const provider = failure.provider ? ` (${failure.provider})` : "";
+  return `${failure.code}${provider}: ${failure.message}`;
+}

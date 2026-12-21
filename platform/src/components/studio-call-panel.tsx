@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, PhoneCall, Sparkles } from "lucide-react";
+import { Loader2, PhoneCall, Sparkles, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -12,7 +13,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  failureText,
   formatTimestamp,
+  sessionCanStop,
   sessionIsFinal,
   v3Fetch,
   type SessionAnalysis,
@@ -75,6 +78,8 @@ export function StudioCallPanel({
 }) {
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ending, setEnding] = useState(false);
+  const [actionMessage, setActionMessage] = useState<{ text: string; failed?: boolean } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,6 +118,29 @@ export function StudioCallPanel({
 
   const final = sessionIsFinal(detail?.status);
 
+  // Stopping takes a moment: the API answers `stopping` and polling shows the end.
+  async function endSession() {
+    setEnding(true);
+    setActionMessage(null);
+    try {
+      const stopped = await v3Fetch<SessionDetail | null>(
+        `sessions/${encodeURIComponent(agentSessionId)}/stop`,
+        { method: "POST" },
+      );
+      setDetail((current) =>
+        current ? { ...current, status: stopped?.status ?? "stopping" } : current,
+      );
+      setActionMessage({ text: "Ending session..." });
+    } catch (stopError) {
+      setActionMessage({
+        text: stopError instanceof Error ? stopError.message : "Could not end the session.",
+        failed: true,
+      });
+    } finally {
+      setEnding(false);
+    }
+  }
+
   return (
     <Card className="overflow-hidden border-border/80 shadow-lg">
       <CardHeader className="border-border/80 border-b bg-card/80">
@@ -125,9 +153,23 @@ export function StudioCallPanel({
               {detail?.agent_name || "Saved agent"} to {calleeE164}
             </CardDescription>
           </div>
-          <Badge variant={final ? "muted" : "success"} className="capitalize">
-            {(detail?.status || "starting").toLowerCase()}
-          </Badge>
+          <div className="flex items-center gap-2">
+            {sessionCanStop(detail?.status) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-label="End session"
+                disabled={ending}
+                onClick={() => void endSession()}
+              >
+                {ending ? <Loader2 className="animate-spin" /> : <X />} End session
+              </Button>
+            )}
+            <Badge variant={final ? "muted" : "success"} className="capitalize">
+              {(detail?.status || "starting").toLowerCase()}
+            </Badge>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4 pt-4">
@@ -135,8 +177,16 @@ export function StudioCallPanel({
           <span>Session: <code className="text-foreground">{agentSessionId}</code></span>
           {detail?.start_ts != null && <span>Started: {formatTimestamp(detail.start_ts)}</span>}
           {detail?.stop_ts != null && <span>Stopped: {formatTimestamp(detail.stop_ts)}</span>}
-          {(detail?.failure?.message ?? detail?.message) && <span className="sm:col-span-2">Message: {detail.failure?.message ?? detail.message}</span>}
+          {detail?.failure && <span className="sm:col-span-2">Failure: {failureText(detail.failure)}</span>}
         </div>
+        {actionMessage && (actionMessage.failed || !final) && (
+          <p
+            role={actionMessage.failed ? "alert" : "status"}
+            className={actionMessage.failed ? "text-destructive text-xs" : "text-muted-foreground text-xs"}
+          >
+            {actionMessage.text}
+          </p>
+        )}
         {error && <p className="text-amber-400 text-xs">{error} Retrying...</p>}
         {!detail && !error ? (
           <div className="text-muted-foreground flex items-center gap-2 py-6 text-sm">

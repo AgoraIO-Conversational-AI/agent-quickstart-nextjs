@@ -277,7 +277,7 @@ browser never handles ETags (last write wins).
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a running session |
 | `POST` | `/api/call` | Place a one-off outbound test call (v3 session) |
 
-The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
+The call panel's **End session** button calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
 
 Unknown API mutations return JSON `404` responses. Unknown API GET requests
 return JSON `405` responses.

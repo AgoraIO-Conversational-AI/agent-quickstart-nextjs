@@ -313,3 +313,14 @@ test("history uses saved IDs and recognizes terminal statuses in any case", asyn
   assert.equal(matches({ agent_id: "b", agent_name: "Support" }), false);
   assert.equal(matches({ agent_id: null, agent_name: "Support" }), false);
 });
+
+test("the call panel offers End session only while it can work, and explains failures", async () => {
+  const { failureText, sessionCanStop } = await import("../src/components/session-state.mjs");
+  for (const status of ["idle", "starting", "running", "RUNNING"]) assert.ok(sessionCanStop(status), status);
+  for (const status of ["stopping", "STOPPING", "stopped", "failed", undefined]) {
+    assert.equal(sessionCanStop(status), false, String(status));
+  }
+  assert.equal(failureText({ code: "runtime_error", provider: "openai", message: "Bad key" }), "runtime_error (openai): Bad key");
+  assert.equal(failureText({ code: "runtime_error", message: "Failed" }), "runtime_error: Failed");
+  assert.equal(failureText(null), "");
+});

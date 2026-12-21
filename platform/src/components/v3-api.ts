@@ -14,6 +14,14 @@ export type SessionStatus =
   | "STOPPED"
   | "FAILED";
 
+/** Why a session failed. */
+export type SessionFailure = {
+  code: string;
+  provider?: string | null;
+  message: string;
+  ts?: number;
+};
+
 export type SessionAnalysis = {
   status?: "pending" | "completed" | "failed" | "skipped";
   skip_reason?: string | null;
@@ -27,12 +35,11 @@ export type SessionDetail = {
   agent_name?: string;
   agent_id?: string | null;
   labels?: Record<string, string>;
-  failure?: { code: string; message: string } | null;
+  failure?: SessionFailure | null;
   create_ts?: number;
   start_ts?: number | null;
   stop_ts?: number | null;
   status?: SessionStatus | Lowercase<SessionStatus>;
-  message?: string | null;
   analysis?: SessionAnalysis | null;
 };
 
@@ -96,4 +103,4 @@ export function formatTimestamp(value?: number | null): string {
   });
 }
 
-export { sessionIsFinal, sessionMatchesAgent } from "./session-state.mjs";
+export { failureText, sessionCanStop, sessionIsFinal, sessionMatchesAgent } from "./session-state.mjs";
