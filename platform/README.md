@@ -263,6 +263,13 @@ browser never handles ETags (last write wins).
 
 ### Provider notes
 
+- **Agora managed** credentials are offered only where Agora provides them: ARES
+  and Deepgram ASR, OpenAI LLM, and Cartesia, Fish Audio, MiniMax and OpenAI
+  `tts-1` TTS. Other providers need your own key, stored as a secret.
+- **Amazon Transcribe and Amazon Polly** need two secrets, the access key ID and
+  the secret access key, plus an AWS region.
+- **Microsoft** ASR and TTS need your Azure region. **MiniMax** needs your group
+  ID when you use your own key.
 - **ARES keywords** are optional names and terms that ARES should recognize more
   reliably, such as product names. Separate them with commas, up to 128. Empty
   the field and save to remove them. ARES always uses Agora managed credentials.

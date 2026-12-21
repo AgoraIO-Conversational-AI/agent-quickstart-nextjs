@@ -1,6 +1,6 @@
 "use client";
 
-import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, type ProviderConfigValues } from "@/components/provider-config-fields";
+import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, withManagedModel, type ProviderConfigValues } from "@/components/provider-config-fields";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -40,14 +40,17 @@ import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
 import {
   agentUpdatePatch,
   campaignContactsFromText,
-  checkAresKeywords,
-  checkTtsStage,
-  credentialFieldName,
+  checkStage,
+  credentialFields,
+  llmStage,
   llmVendorFromSaved,
   MAX_ARES_KEYWORDS,
+  MAX_HISTORY,
+  ownKeyCredential,
+  supportsManaged,
   ttsFormParams,
   ttsStage,
-  withoutEndpoints,
+  withoutOwnKeySettings,
 } from "@/lib/agent-config.mjs";
 import { cn } from "@/lib/utils";
 
@@ -123,6 +126,7 @@ type ProviderKind = "asr" | "llm" | "tts";
 // credential on a saved agent), or a `$secrets.<set>.<key>` reference.
 const MANAGED_CREDENTIAL = "managed";
 const KEEP_CREDENTIAL = "keep";
+const NO_SECOND_SECRETS: Record<ProviderKind, string> = { asr: "", llm: "", tts: "" };
 const SECRET_NAME_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
 
 function secretKeys(set: SecretSetSummary): string[] {
@@ -141,13 +145,11 @@ function credentialFromChoice(
   kind: ProviderKind,
   vendor: string,
   choice: string,
+  secondSecret: string,
 ): Record<string, unknown> | undefined {
   if (choice === KEEP_CREDENTIAL) return undefined;
   if (choice === MANAGED_CREDENTIAL) return { mode: "managed" };
-  return {
-    mode: "byok",
-    fields: { [credentialFieldName(kind, vendor)]: choice },
-  };
+  return ownKeyCredential(kind, vendor, [choice, secondSecret]);
 }
 
 function choiceFromCredential(value: unknown): string {
@@ -226,16 +228,6 @@ const LLM_VENDORS = alphabetizeProviders([
   { value: "openai", label: "OpenAI" },
   { value: "xai", label: "xAI · Grok" },
 ]);
-
-const LLM_STYLES: Record<string, string> = {
-  azure: "openai",
-  gemini: "gemini",
-  vertexai: "gemini",
-  anthropic: "anthropic",
-  amazon: "bedrock",
-  dify: "dify",
-  custom: "openai",
-};
 
 const TTS_VENDORS = alphabetizeProviders([
   { value: "amazon", label: "Amazon Polly" },
@@ -390,6 +382,7 @@ export function AgentStudioPanel({
   const [noticeCollapsed, setNoticeCollapsed] = useState(false);
   const [secretDialog, setSecretDialog] = useState<{
     kind?: ProviderKind;
+    second?: boolean;
   } | null>(null);
   const [secretManagerOpen, setSecretManagerOpen] = useState(false);
   const secretDialogReturnToManagerRef = useRef(false);
@@ -438,6 +431,8 @@ export function AgentStudioPanel({
   const [asrCredential, setAsrCredential] = useState(MANAGED_CREDENTIAL);
   const [llmCredential, setLlmCredential] = useState("");
   const [ttsCredential, setTtsCredential] = useState("");
+  // Amazon ASR and TTS take two secrets; the credential state above holds the first.
+  const [secondSecrets, setSecondSecrets] = useState(NO_SECOND_SECRETS);
 
   const [campaignName, setCampaignName] = useState("Follow-up campaign");
   const [recipients, setRecipients] = useState("");
@@ -458,12 +453,13 @@ export function AgentStudioPanel({
     kind?: ProviderKind,
     vendor?: string,
     returnToManager = false,
+    second = false,
   ) {
     secretDialogReturnToManagerRef.current = returnToManager;
-    setSecretDialog({ kind });
+    setSecretDialog({ kind, second });
     setSecretSetName(secretSets[0]?.name || "providers");
     setSecretKeyName(
-      vendor ? `${vendor}_${kind}_key`.replace(/[^A-Za-z0-9_]/g, "_") : "",
+      vendor ? `${vendor}_${kind}_${second ? "secret" : "key"}`.replace(/[^A-Za-z0-9_]/g, "_") : "",
     );
     setSecretValue("");
   }
@@ -630,6 +626,7 @@ export function AgentStudioPanel({
     setTtsParamsJson(JSON.stringify(DEFAULT_MINIMAX_PARAMS, null, 2));
     setTtsProviderValues(defaultProviderValues("tts", "minimax"));
     setTtsCredential("");
+    setSecondSecrets(NO_SECOND_SECRETS);
   }, []);
 
   const applyAgentDetails = useCallback(
@@ -641,6 +638,7 @@ export function AgentStudioPanel({
         variables: detail.variables ?? null,
         pipeline: detail.pipeline ?? null,
       };
+      setSecondSecrets(NO_SECOND_SECRETS);
       loadedFormRef.current = null;
       setLoadedAgentVersion((version) => version + 1);
       setAgentName(name);
@@ -806,7 +804,10 @@ export function AgentStudioPanel({
         });
       }
       const reference = `$secrets.${setName}.${keyName}`;
-      if (secretDialog.kind === "asr") setAsrCredential(reference);
+      if (secretDialog.kind && secretDialog.second) {
+        const kind = secretDialog.kind;
+        setSecondSecrets((current) => ({ ...current, [kind]: reference }));
+      } else if (secretDialog.kind === "asr") setAsrCredential(reference);
       else if (secretDialog.kind === "llm") setLlmCredential(reference);
       else if (secretDialog.kind === "tts") setTtsCredential(reference);
       closeSecretDialog();
@@ -896,21 +897,20 @@ export function AgentStudioPanel({
   function buildAgentBody({ validate = true } = {}): Record<string, unknown> & {
     pipeline: Record<string, unknown>;
   } {
-    const usable = (choice: string) =>
-      Boolean(choice) && (choice !== KEEP_CREDENTIAL || Boolean(selectedAgentId));
+    const usable = (kind: ProviderKind, vendor: string, choice: string) => {
+      if (choice === KEEP_CREDENTIAL) return Boolean(selectedAgentId);
+      if (choice === MANAGED_CREDENTIAL) return true;
+      return Boolean(choice) && (credentialFields(kind, vendor).length < 2 || Boolean(secondSecrets[kind]));
+    };
     if (
       validate &&
-      (!usable(llmCredential) ||
-        (asrVendor !== "ares" && !usable(asrCredential)) ||
-        !usable(ttsCredential))
+      (!usable("llm", llmVendor, llmCredential) ||
+        (asrVendor !== "ares" && !usable("asr", asrVendor, asrCredential)) ||
+        !usable("tts", ttsVendor, ttsCredential))
     ) {
       throw new Error(
         "Choose Agora managed or a stored secret for every provider.",
       );
-    }
-
-    if (validate && ttsVendor === "humeai") {
-      throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
     }
 
     let variables: unknown;
@@ -946,46 +946,18 @@ export function AgentStudioPanel({
       ttsParams.model = ttsModel.trim();
     }
 
-    // v3 LLM input has typed url/model/style/headers/params; vendor extras go in params.
-    const llmParams: Record<string, unknown> = isRecord(llmConfig.params)
-      ? { ...llmConfig.params }
-      : {};
-    const llm: Record<string, unknown> & { vendor: string } = {
-      vendor: llmVendor,
-      ...(LLM_STYLES[llmVendor] ? { style: LLM_STYLES[llmVendor] } : {}),
-      max_history: maxHistory,
-      failure_message: "Please hold on a second.",
-    };
-    for (const [key, value] of Object.entries(llmConfig)) {
-      if (key === "params") continue;
-      if (key === "url" || key === "model") {
-        llm[key] = value;
-      } else if (key === "headers") {
-        llm.headers = parseProviderParams(String(value), "LLM headers");
-      } else {
-        llmParams[key] = value;
-      }
-    }
-    if (Object.keys(llmParams).length > 0) llm.params = llmParams;
-
     const withCredential = (
       kind: ProviderKind,
       config: Record<string, unknown> & { vendor: string },
       choice: string,
-    ) => {
-      const credential = credentialFromChoice(kind, config.vendor, choice);
-      if (!credential) return config;
-      return {
-        ...(choice === MANAGED_CREDENTIAL ? withoutEndpoints(config) : config),
-        credential,
-      };
+    ): Record<string, unknown> => {
+      const credential = credentialFromChoice(kind, config.vendor, choice, secondSecrets[kind]);
+      const stage = credential
+        ? { ...(choice === MANAGED_CREDENTIAL ? withoutOwnKeySettings(config) : config), credential }
+        : config;
+      if (validate) checkStage(kind, stage);
+      return stage;
     };
-
-    const tts = withCredential("tts", ttsStage(ttsVendor, ttsParams), ttsCredential);
-    if (validate) {
-      checkTtsStage(tts);
-      if (asrVendor === "ares") checkAresKeywords(asrParams);
-    }
 
     const greeting = greetingMessage.trim();
     return {
@@ -995,25 +967,26 @@ export function AgentStudioPanel({
       variables,
       pipeline: {
         mode: "cascaded",
-        asr:
-          asrVendor === "ares"
-            ? {
-                vendor: "ares",
-                language: asrLanguage.trim(),
-                params: asrParams,
-                credential: { mode: "managed" },
-              }
-            : withCredential(
-                "asr",
-                {
-                  vendor: asrVendor,
-                  language: asrLanguage.trim(),
-                  params: asrParams,
-                },
-                asrCredential,
-              ),
-        llm: withCredential("llm", llm, llmCredential),
-        tts,
+        asr: withCredential(
+          "asr",
+          { vendor: asrVendor, language: asrLanguage.trim(), params: asrParams },
+          asrVendor === "ares" ? MANAGED_CREDENTIAL : asrCredential,
+        ),
+        llm: withCredential(
+          "llm",
+          {
+            ...llmStage(llmVendor, {
+              ...llmConfig,
+              ...(typeof llmConfig.headers === "string"
+                ? { headers: parseProviderParams(llmConfig.headers, "LLM headers") }
+                : {}),
+            }),
+            max_history: maxHistory,
+            failure_message: "Please hold on a second.",
+          },
+          llmCredential,
+        ),
+        tts: withCredential("tts", ttsStage(ttsVendor, ttsParams), ttsCredential),
       },
     };
   }
@@ -1947,6 +1920,17 @@ export function AgentStudioPanel({
                       : type === "tts"
                         ? ttsVendor
                         : llmVendor;
+                  const chooseCredential = (choice: string) => {
+                    setter(choice);
+                    if (choice !== MANAGED_CREDENTIAL) return;
+                    const setValues =
+                      type === "asr"
+                        ? setAsrProviderValues
+                        : type === "llm"
+                          ? setLlmProviderValues
+                          : setTtsProviderValues;
+                    setValues((values) => withManagedModel(type, vendor, values));
+                  };
                   const providerControl =
                     type === "llm" ? (
                       <div className="flex items-center gap-3 border-b border-border/70 pb-4">
@@ -1958,6 +1942,7 @@ export function AgentStudioPanel({
                           onChange={(event) => {
                             const nextVendor = event.target.value;
                             setLlmVendor(nextVendor);
+                            setSecondSecrets((current) => ({ ...current, llm: "" }));
                             setLlmCredential("");
                             setLlmProviderValues(defaultProviderValues("llm", nextVendor));
                           }}
@@ -1979,6 +1964,7 @@ export function AgentStudioPanel({
                           onChange={(event) => {
                             const nextVendor = event.target.value;
                             setAsrVendor(nextVendor);
+                            setSecondSecrets((current) => ({ ...current, asr: "" }));
                             setAsrCredential(nextVendor === "ares" ? MANAGED_CREDENTIAL : "");
                             setAsrParamsJson("{}");
                             setAsrProviderValues(defaultProviderValues("asr", nextVendor));
@@ -2001,6 +1987,7 @@ export function AgentStudioPanel({
                           onChange={(event) => {
                             const nextVendor = event.target.value;
                             setTtsVendor(nextVendor);
+                            setSecondSecrets((current) => ({ ...current, tts: "" }));
                             setTtsCredential("");
                             setTtsModel("");
                             setTtsProviderValues(defaultProviderValues("tts", nextVendor));
@@ -2046,11 +2033,12 @@ export function AgentStudioPanel({
                         id="llmMaxHistory"
                         type="number"
                         min={1}
+                        max={MAX_HISTORY}
                         step={1}
                         value={maxHistory}
                         onChange={(event) =>
                           setMaxHistory(
-                            Math.max(1, Number.parseInt(event.target.value, 10) || 1),
+                            Math.min(MAX_HISTORY, Math.max(1, Number.parseInt(event.target.value, 10) || 1)),
                           )
                         }
                       />
@@ -2133,41 +2121,63 @@ export function AgentStudioPanel({
                       {moduleControl}
                       {!(type === "asr" && asrVendor === "ares") && (
                       <div className="space-y-3 border-t border-border pt-3">
-                        <Label htmlFor={`${type}Credential`}>Credential</Label>
-                        <select
-                          id={`${type}Credential`}
-                          className={selectClass}
-                          value={value}
-                          onChange={(event) => setter(event.target.value)}
-                          required
-                        >
-                          <option value="">Select a credential</option>
-                          {value === KEEP_CREDENTIAL && (
-                            <option value={KEEP_CREDENTIAL}>
-                              Keep the saved BYOK credential
-                            </option>
-                          )}
-                          {!(type === "tts" && ttsVendor === "generic_http") && (
-                            <option value={MANAGED_CREDENTIAL}>Agora managed</option>
-                          )}
-                          {secretOptions.map((reference) => (
-                            <option key={reference} value={reference}>
-                              {reference}
-                            </option>
-                          ))}
-                        </select>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openSecretDialog(type, vendor)}
-                        >
-                          <KeyRound /> Store a {vendor} key as a secret
-                        </Button>
+                        {credentialFields(type, vendor)
+                          .slice(0, value.startsWith("$secrets.") ? undefined : 1)
+                          .map((field, index, shown) => {
+                            const second = index > 0;
+                            const id = second ? `${type}SecondSecret` : `${type}Credential`;
+                            return (
+                              <div className="space-y-3" key={field}>
+                                <Label htmlFor={id}>
+                                  {shown.length > 1
+                                    ? second ? "Secret access key" : "Access key ID"
+                                    : "Credential"}
+                                </Label>
+                                <select
+                                  id={id}
+                                  className={selectClass}
+                                  value={second ? secondSecrets[type] : value}
+                                  onChange={(event) =>
+                                    second
+                                      ? setSecondSecrets((current) => ({ ...current, [type]: event.target.value }))
+                                      : chooseCredential(event.target.value)
+                                  }
+                                  required
+                                >
+                                  <option value="">{second ? "Select a secret" : "Select a credential"}</option>
+                                  {!second && value === KEEP_CREDENTIAL && (
+                                    <option value={KEEP_CREDENTIAL}>
+                                      Keep the saved BYOK credential
+                                    </option>
+                                  )}
+                                  {!second && supportsManaged(type, vendor) && (
+                                    <option value={MANAGED_CREDENTIAL}>Agora managed</option>
+                                  )}
+                                  {secretOptions.map((reference) => (
+                                    <option key={reference} value={reference}>
+                                      {reference}
+                                    </option>
+                                  ))}
+                                </select>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => openSecretDialog(type, vendor, false, second)}
+                                >
+                                  <KeyRound /> Store a {vendor} {second ? "secret access key" : "key"} as a secret
+                                </Button>
+                              </div>
+                            );
+                          })}
                         <p className="text-muted-foreground text-xs">
                           Secret references are sent as{" "}
-                          <code>credential.fields.{credentialFieldName(type, vendor)}</code>. Saved
-                          credentials are write-only, so the editor shows
+                          <code>
+                            {credentialFields(type, vendor)
+                              .map((field) => `credential.fields.${field}`)
+                              .join(", ")}
+                          </code>
+                          . Saved credentials are write-only, so the editor shows
                           &ldquo;keep&rdquo; until you choose a new one.
                         </p>
                       </div>

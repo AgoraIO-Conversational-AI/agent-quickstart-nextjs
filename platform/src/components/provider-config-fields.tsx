@@ -10,6 +10,7 @@ import {
   TTS_VOICE_FIELD_PATHS,
   TTS_VOICE_URLS,
 } from "@/data/tts-voice-catalogs";
+import { managedModels } from "@/lib/agent-config.mjs";
 
 export type ProviderConfigValues = Record<string, string | boolean>;
 type Kind = "asr" | "llm" | "tts";
@@ -94,6 +95,15 @@ export function buildProviderParams(kind: Kind, vendor: string, values: Provider
   return params;
 }
 
+const isModel = (field: Field) => /(^|\.)(model|model_id|modelId)$/.test(field.path) || field.path === "backend";
+/** Agora managed credentials allow only some models; switch to one of them if needed. */
+export function withManagedModel(kind: Kind, vendor: string, values: ProviderConfigValues): ProviderConfigValues {
+  const allowed = managedModels(kind, vendor);
+  const field = fieldsFor(kind, vendor).find(isModel);
+  if (!field || !allowed.length || allowed.includes(String(values[field.path]))) return values;
+  return { ...values, [field.path]: allowed[0] };
+}
+
 function VoiceField({
   id,
   required,
@@ -145,8 +155,11 @@ export function ProviderConfigFields({ kind, vendor, values, onChange, section, 
         const voiceUrl = kind === "tts" && TTS_VOICE_FIELD_PATHS[vendor] === field.path
           ? TTS_VOICE_URLS[vendor]
           : undefined;
-        const isModelField = /(^|\.)(model|model_id|modelId)$/.test(field.path) || field.path === "backend";
-        const modelOptions = field.options?.length
+        const isModelField = isModel(field);
+        const allowedModels = managed && isModelField ? managedModels(kind, vendor) : [];
+        const modelOptions = allowedModels.length
+          ? allowedModels.map((model) => field.options?.find((option) => option.value === model) ?? { label: model, value: model })
+          : field.options?.length
           ? field.options
           : field.defaultValue !== undefined
             ? [{ label: String(field.defaultValue), value: String(field.defaultValue) }]
@@ -183,7 +196,7 @@ export function ProviderConfigFields({ kind, vendor, values, onChange, section, 
                     required={field.required}
                   >
                     {modelOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                    <option value="__other__">Other</option>
+                    {(!allowedModels.length || customModelSelected) && <option value="__other__">Other</option>}
                   </select>
                   {customModelSelected && (
                     <Input

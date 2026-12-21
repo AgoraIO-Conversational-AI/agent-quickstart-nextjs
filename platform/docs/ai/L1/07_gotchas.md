@@ -10,9 +10,10 @@
 - Duplicating is a create operation, not an update: fetch detail, clear the agent ID, then reuse the create form and POST path.
 - Agent deletion is irreversible and removes immutable version history. Re-read campaigns immediately before deletion and block while any `scheduled` or `running` campaign references the agent.
 - v3 agent PATCH is a JSON merge patch: send `null` to clear a field, and never null a `credential` object you did not change, because its secret values cannot be read back. `agentUpdatePatch` in `src/lib/agent-config.mjs` sends only what changed in the form, so settings the form does not show (tools, MCP servers, turn detection) keep their saved values. It never sends the read-only `pipeline.tts.model` or a null `pipeline`.
-- Changing a stage's vendor clears the old provider's params, endpoint, headers and credential field. Changing to Agora managed clears a saved custom endpoint, because v3 accepts one only with your own key.
+- Changing a stage's vendor clears the old provider's params, endpoint and headers. Changing to Agora managed clears a saved custom endpoint and the MiniMax `group_id`, because v3 accepts them only with your own key.
+- Agora managed credentials work only with ARES and Deepgram ASR, OpenAI LLM, and Cartesia, Fish Audio, MiniMax and OpenAI (`tts-1`) TTS, and some allow only certain models. `MANAGED_MODELS` in `src/lib/agent-config.mjs` holds the list.
 - The form edits cascaded pipelines only. A realtime agent shows a warning, and editing its ASR, LLM or TTS settings switches it to cascaded. Renaming it does not.
-- BYOK credential field names are vendor-specific. `credentialFieldName` in `src/lib/agent-config.mjs` maps them; most are `api_key`. The form offers one secret per stage, so providers that need two fields (Amazon ASR and TTS) cannot use your own key here.
+- BYOK credential field names are vendor-specific. `credentialFields` in `src/lib/agent-config.mjs` lists them; most are `api_key`. Amazon ASR and TTS need two, so the form shows a second secret picker for them.
 - Campaign contacts can be E.164 numbers or SIP usernames (1 to 30 characters). One-off test calls need an E.164 number.
 - Hume AI TTS (`humeai`) is retired and v3 rejects it. An agent that still uses it loads, but the user must pick another TTS vendor before saving.
 - Session `analysis` is filled in after the call ends and may be omitted; its absence is not an error. v3 has no recording API, and it returns conversation history only while a session runs. This demo shows neither.

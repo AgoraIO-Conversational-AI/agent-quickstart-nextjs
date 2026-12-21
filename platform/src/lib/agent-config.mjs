@@ -3,23 +3,70 @@
 
 /** @typedef {"asr" | "llm" | "tts"} Stage */
 
-/** Own-key credential field names (`credential.fields.<name>`) that are not `api_key`.
- * @type {Record<Stage, Record<string, string>>} */
+/** Own-key credential fields (`credential.fields.<name>`) that are not just `api_key`.
+ * The API rejects any other name, and any extra one.
+ * @type {Record<Stage, Record<string, string[]>>} */
 const CREDENTIAL_FIELDS = {
-  asr: { google: "adc_credentials_string", microsoft: "key", speechmatics: "key" },
+  asr: {
+    amazon: ["access_key_id", "secret_access_key"],
+    google: ["adc_credentials_string"],
+    microsoft: ["key"],
+    rtzr: ["client_id", "client_secret"],
+    speechmatics: ["key"],
+  },
   llm: {},
   tts: {
-    elevenlabs: "key",
-    google: "credentials",
-    microsoft: "key",
-    minimax: "key",
-    sarvam: "api_subscription_key",
+    amazon: ["aws_access_key_id", "aws_secret_access_key"],
+    elevenlabs: ["key"],
+    google: ["credentials"],
+    microsoft: ["key"],
+    minimax: ["key"],
+    sarvam: ["api_subscription_key"],
+    tencent: ["secret_id", "secret_key"],
   },
 };
 
 /** @param {Stage} stage @param {string} vendor */
-export function credentialFieldName(stage, vendor) {
-  return CREDENTIAL_FIELDS[stage][vendor] ?? "api_key";
+export function credentialFields(stage, vendor) {
+  return CREDENTIAL_FIELDS[stage][vendor] ?? ["api_key"];
+}
+
+/**
+ * @param {Stage} stage
+ * @param {string} vendor
+ * @param {string[]} references one `$secrets.<set>.<key>` per field, in `credentialFields` order
+ */
+export function ownKeyCredential(stage, vendor, references) {
+  return {
+    mode: "byok",
+    fields: Object.fromEntries(
+      credentialFields(stage, vendor).map((name, index) => [name, references[index]]),
+    ),
+  };
+}
+
+/** Vendors that work with Agora managed credentials, and the models each allows.
+ * An empty list means any model.
+ * @type {Record<Stage, Record<string, string[]>>} */
+const MANAGED_MODELS = {
+  asr: { ares: [], deepgram: ["nova-3", "nova-2"] },
+  llm: { openai: ["gpt-4o-mini", "gpt-4.1-mini", "gpt-5-nano", "gpt-5-mini", "gpt-5.6-luna"] },
+  tts: {
+    cartesia: [],
+    fishaudio: [],
+    minimax: ["speech-2.8-turbo", "speech-2.6-turbo"],
+    openai: ["tts-1"],
+  },
+};
+
+/** @param {Stage} stage @param {string} vendor */
+export function supportsManaged(stage, vendor) {
+  return Object.hasOwn(MANAGED_MODELS[stage], vendor);
+}
+
+/** @param {Stage} stage @param {string} vendor */
+export function managedModels(stage, vendor) {
+  return MANAGED_MODELS[stage][vendor] ?? [];
 }
 
 /** Agents saved before the rename use `google` for the Vertex AI LLM.
@@ -28,21 +75,8 @@ export function llmVendorFromSaved(vendor) {
   return vendor === "google" ? "vertexai" : vendor;
 }
 
-/** Providers whose saved own-key credentials can hold more than one field.
- * @type {Record<Stage, Record<string, string[]>>} */
-const MULTI_FIELD_CREDENTIALS = {
-  asr: {
-    amazon: ["access_key_id", "secret_access_key"],
-    rtzr: ["client_id", "client_secret"],
-  },
-  llm: { amazon: ["api_key", "access_key", "secret_key"] },
-  tts: {
-    amazon: ["aws_access_key_id", "aws_secret_access_key"],
-    tencent: ["secret_id", "secret_key"],
-  },
-};
-
-const ENDPOINT_PARAMS = ["url", "base_url", "ws_url", "uri"];
+// Settings that only make sense with the user's own key: endpoints and the MiniMax account.
+const OWN_KEY_PARAMS = ["url", "base_url", "ws_url", "uri", "group_id"];
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
@@ -67,15 +101,15 @@ function deepEqual(a, b) {
 }
 
 /**
- * Agora-managed credentials always use Agora's own endpoint, so drop any custom one.
+ * Agora-managed credentials always use Agora's own endpoint and account, so drop the user's.
  * @param {Record<string, unknown>} stage
  */
-export function withoutEndpoints(stage) {
+export function withoutOwnKeySettings(stage) {
   const result = { ...stage };
   delete result.url;
   if (isRecord(result.params)) {
     const params = { ...result.params };
-    for (const key of ENDPOINT_PARAMS) delete params[key];
+    for (const key of OWN_KEY_PARAMS) delete params[key];
     result.params = params;
   }
   return result;
@@ -113,23 +147,54 @@ export function diffAgentPatch(old, next, path = []) {
   return patch;
 }
 
+/** @type {Record<string, string>} */
+const LLM_STYLES = {
+  azure: "openai",
+  gemini: "gemini",
+  vertexai: "gemini",
+  anthropic: "anthropic",
+  amazon: "bedrock",
+  dify: "dify",
+  custom: "openai",
+};
+
+/**
+ * Build the LLM stage. `url`, `model` and `headers` belong to the stage; other provider
+ * settings go in `params`.
+ * @param {string} vendor
+ * @param {Record<string, unknown>} values the form's values
+ * @returns {Record<string, unknown> & {vendor: string}}
+ */
+export function llmStage(vendor, values) {
+  const { url, model, headers, params, ...extra } = values;
+  const allParams = { ...asRecord(params), ...extra };
+  return {
+    vendor,
+    ...(LLM_STYLES[vendor] ? { style: LLM_STYLES[vendor] } : {}),
+    ...(url === undefined ? {} : { url }),
+    ...(model === undefined ? {} : { model }),
+    ...(headers === undefined ? {} : { headers }),
+    ...(Object.keys(allParams).length > 0 ? { params: allParams } : {}),
+  };
+}
+
 /**
  * Clear what the form cannot see but the edit makes invalid: the old provider's
- * settings after a vendor change, a custom endpoint after a switch to managed
- * credentials, and credential fields under another name.
+ * settings after a vendor change, and own-key settings after a switch to managed.
  *
  * @param {Stage} stage
  * @param {Record<string, unknown>} patch
  * @param {Record<string, unknown>} saved
  * @param {Record<string, unknown>} next
+ * @param {boolean} [replace] treat it as a vendor change even if the vendor is the same
  */
-function finishStagePatch(stage, patch, saved, next) {
+function finishStagePatch(stage, patch, saved, next, replace = false) {
   const rawVendor = typeof saved.vendor === "string" ? saved.vendor : "";
   const savedVendor = stage === "llm" ? llmVendorFromSaved(rawVendor) : rawVendor;
   const result = { ...patch };
   if (rawVendor !== savedVendor) result.vendor = next.vendor;
 
-  if (savedVendor && savedVendor !== next.vendor) {
+  if (replace || savedVendor !== next.vendor) {
     const params = diffAgentPatch(asRecord(saved.params), asRecord(next.params));
     if (Object.keys(params).length > 0) result.params = params;
     else delete result.params;
@@ -143,27 +208,13 @@ function finishStagePatch(stage, patch, saved, next) {
   if (asRecord(next.credential).mode === "managed") {
     if (saved.url != null) result.url = null;
     const savedParams = asRecord(saved.params);
-    const endpoints = ENDPOINT_PARAMS.filter((key) => savedParams[key] != null);
-    if (endpoints.length > 0) {
+    const ownKeyParams = OWN_KEY_PARAMS.filter((key) => savedParams[key] != null);
+    if (ownKeyParams.length > 0) {
       result.params = {
         ...asRecord(result.params),
-        ...Object.fromEntries(endpoints.map((key) => [key, null])),
+        ...Object.fromEntries(ownKeyParams.map((key) => [key, null])),
       };
     }
-  }
-
-  const credential = asRecord(result.credential);
-  if (credential.mode === "byok" && asRecord(saved.credential).mode === "byok") {
-    const fields = asRecord(credential.fields);
-    // Earlier versions of this app stored every key as `api_key`.
-    const stale = [
-      "api_key",
-      ...(MULTI_FIELD_CREDENTIALS[stage][savedVendor] ?? [credentialFieldName(stage, savedVendor)]),
-    ].filter((name) => !(name in fields));
-    result.credential = {
-      ...credential,
-      fields: { ...Object.fromEntries(stale.map((name) => [name, null])), ...fields },
-    };
   }
   return result;
 }
@@ -177,12 +228,14 @@ function finishStagePatch(stage, patch, saved, next) {
  * `speechDefaults` is used only when the pipeline changes to cascaded, because turn
  * detection has a different shape in each mode.
  *
- * @param {{
+ * @typedef {{
  *   saved: Record<string, unknown>,
  *   baseline: Record<string, unknown>,
  *   next: Record<string, unknown>,
  *   speechDefaults: Record<string, unknown>,
- * }} input
+ * }} AgentEdit
+ *
+ * @param {AgentEdit} edit
  * @returns {Record<string, unknown>}
  */
 export function agentUpdatePatch({ saved, baseline, next, speechDefaults }) {
@@ -203,18 +256,22 @@ export function agentUpdatePatch({ saved, baseline, next, speechDefaults }) {
   }
 
   const pipeline = { ...patch.pipeline };
-  for (const stage of /** @type {const} */ (["asr", "llm", "tts"])) {
+  for (const stage of STAGES) {
     const changes = pipeline[stage];
-    if (!isRecord(changes)) continue;
-    pipeline[stage] = finishStagePatch(
-      stage,
-      changes,
-      asRecord(savedPipeline[stage]),
-      asRecord(nextPipeline[stage]),
-    );
+    if (isRecord(changes)) {
+      pipeline[stage] = finishStagePatch(
+        stage,
+        changes,
+        asRecord(savedPipeline[stage]),
+        asRecord(nextPipeline[stage]),
+      );
+    }
   }
   return { ...patch, pipeline };
 }
+
+/** @type {Stage[]} */
+const STAGES = ["asr", "llm", "tts"];
 
 // A campaign contact is an E.164 number or a SIP username/extension (1–30 characters).
 const SIP_CONTACT = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -352,24 +409,29 @@ export function ttsFormParams(stage) {
 }
 
 /**
- * Generic HTTP TTS runs on the user's own server, so Agora has no key for it.
- * @param {Record<string, unknown>} stage
+ * Check what the API would reject, with a message the user can act on.
+ * @param {Stage} stage
+ * @param {Record<string, unknown>} config
  */
-export function checkTtsStage(stage) {
-  if (stage.vendor !== "generic_http") return;
-  if (asRecord(stage.credential).mode === "managed") {
-    throw new Error("Generic HTTP TTS needs a stored secret, not Agora managed credentials.");
+export function checkStage(stage, config) {
+  const vendor = String(config.vendor);
+  if (stage === "tts" && vendor === "humeai") {
+    throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
   }
-  if (typeof stage.url !== "string" || !stage.url.startsWith("https://")) {
+  if (asRecord(config.credential).mode === "managed" && !supportsManaged(stage, vendor)) {
+    throw new Error(
+      `Agora managed credentials are not available for this ${stage.toUpperCase()} vendor. Choose a stored secret.`,
+    );
+  }
+  if (vendor === "generic_http" && !String(config.url ?? "").startsWith("https://")) {
     throw new Error("Generic HTTP TTS requires an HTTPS endpoint.");
+  }
+  const { keywords } = asRecord(config.params);
+  if (vendor === "ares" && Array.isArray(keywords) && keywords.length > MAX_ARES_KEYWORDS) {
+    throw new Error(`ARES accepts at most ${MAX_ARES_KEYWORDS} keywords.`);
   }
 }
 
 export const MAX_ARES_KEYWORDS = 128;
-
-/** @param {Record<string, unknown>} params */
-export function checkAresKeywords(params) {
-  if (Array.isArray(params.keywords) && params.keywords.length > MAX_ARES_KEYWORDS) {
-    throw new Error(`ARES accepts at most ${MAX_ARES_KEYWORDS} keywords.`);
-  }
-}
+/** The API's limit on `llm.max_history`. */
+export const MAX_HISTORY = 1024;

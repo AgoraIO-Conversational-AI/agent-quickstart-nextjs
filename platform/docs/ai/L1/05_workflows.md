@@ -33,8 +33,8 @@
 
 1. Select the provider and keep the demo's vendor defaults for models, URLs, voices, languages, and other parameters.
 2. Enter a TTS voice ID directly, using the provider's official voice-list link beneath the field when needed.
-3. For every provider except ARES, choose Agora-managed credentials or a `$secrets.<set>.<key>` reference. Create the secret set first (`POST /api/v3/secrets`, or `PATCH /api/v3/secrets/{set}` to add a key).
-4. Send the reference as `credential: {mode: "byok", fields: {api_key: ...}}` in the matching pipeline block; ARES always uses `{mode: "managed"}`.
+3. Choose Agora-managed credentials, where the provider supports them, or a `$secrets.<set>.<key>` reference. ARES is always managed. Create the secret set first (`POST /api/v3/secrets`, or `PATCH /api/v3/secrets/{set}` to add a key).
+4. Send the reference as `credential: {mode: "byok", fields: {...}}` in the matching pipeline block, with the field names from `credentialFields`; ARES always uses `{mode: "managed"}`.
 5. On update, keep a saved BYOK credential unchanged unless the user picks a new reference, because GET never returns secret values.
 
 ## Test a call

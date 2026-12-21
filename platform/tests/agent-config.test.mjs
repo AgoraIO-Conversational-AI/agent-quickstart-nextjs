@@ -7,15 +7,17 @@ import { isValidPhoneNumber } from "libphonenumber-js";
 import {
   agentUpdatePatch,
   campaignContactsFromText,
-  checkAresKeywords,
-  checkTtsStage,
-  credentialFieldName,
+  checkStage,
+  credentialFields,
   diffAgentPatch,
   isCampaignContact,
   llmVendorFromSaved,
   ttsFormParams,
   ttsStage,
-  withoutEndpoints,
+  managedModels,
+  ownKeyCredential,
+  supportsManaged,
+  withoutOwnKeySettings,
 } from "../src/lib/agent-config.mjs";
 
 test("own-key credentials use each provider's field name", () => {
@@ -33,7 +35,7 @@ test("own-key credentials use each provider's field name", () => {
     ["tts", "sarvam", "api_subscription_key"],
     ["tts", "cartesia", "api_key"],
   ]) {
-    assert.equal(credentialFieldName(stage, vendor), field, `${stage} ${vendor}`);
+    assert.deepEqual(credentialFields(stage, vendor), [field], `${stage} ${vendor}`);
   }
 });
 
@@ -51,10 +53,10 @@ test("Hume AI TTS is only mentioned to explain that it is gone", async () => {
     const text = await readFile(`${entry.parentPath}/${entry.name}`, "utf8");
     if (/hume/i.test(entry.name + text)) mentions.push(entry.name);
   }
-  assert.deepEqual(mentions, ["agent-studio-panel.tsx"]);
+  assert.deepEqual(mentions.sort(), ["agent-config.mjs", "agent-studio-panel.tsx"]);
   const panel = await readFile(`${root}components/agent-studio-panel.tsx`, "utf8");
   assert.doesNotMatch(panel, /value: "humeai"/);
-  assert.match(panel, /Hume AI TTS is no longer supported\. Select another TTS vendor\./);
+  assert.throws(() => checkStage("tts", { vendor: "humeai" }), /Hume AI TTS is no longer supported\. Select another TTS vendor\./);
 });
 
 const speechDefaults = {
@@ -146,10 +148,10 @@ test("switching to managed credentials clears the saved endpoint", () => {
   const tts = { ...form().pipeline.tts, url, params: { base_url: url, voice: "a" }, credential: { mode: "byok" } };
   const shown = without(tts, "credential", "url");
   assert.deepEqual(
-    update(savedAgent({ tts }), form({ tts: shown }), form({ tts: { ...withoutEndpoints(shown), credential: managed } })),
+    update(savedAgent({ tts }), form({ tts: shown }), form({ tts: { ...withoutOwnKeySettings(shown), credential: managed } })),
     { pipeline: { tts: { url: null, params: { base_url: null }, credential: managed } } },
   );
-  assert.deepEqual(withoutEndpoints({ vendor: "x", url, params: { url, uri: url, ws_url: url, base_url: url, model: "m" } }), {
+  assert.deepEqual(withoutOwnKeySettings({ vendor: "x", url, params: { url, uri: url, ws_url: url, base_url: url, model: "m" } }), {
     vendor: "x",
     params: { model: "m" },
   });
@@ -183,14 +185,26 @@ test("changing the vendor clears the old provider's settings but keeps tools", (
     params: { voice: "coral", voice_id: null },
     headers: null,
     // The API accepts exactly the new provider's field, so the old one is removed.
-    credential: { mode: "byok", fields: { api_key: "$secrets.providers.key", key: null } },
+    credential: { mode: "byok", fields: { api_key: "$secrets.providers.key" } },
   });
 });
 
-test("choosing a key again replaces one stored under the wrong field name", () => {
-  const tts = { ...form().pipeline.tts, credential: { mode: "byok" } };
-  const patch = update(savedAgent({ tts }), form({ tts: keep(tts) }), form({ tts: { ...tts, credential: ownKey("key") } }));
-  assert.deepEqual(patch.pipeline.tts.credential.fields, { api_key: null, key: "$secrets.providers.key" });
+test("Amazon speech stages take two secrets", () => {
+  assert.deepEqual(ownKeyCredential("tts", "amazon", ["$secrets.a.id", "$secrets.a.key"]), {
+    mode: "byok",
+    fields: { aws_access_key_id: "$secrets.a.id", aws_secret_access_key: "$secrets.a.key" },
+  });
+  assert.deepEqual(credentialFields("asr", "amazon"), ["access_key_id", "secret_access_key"]);
+});
+
+test("managed credentials are offered only where the API accepts them", () => {
+  assert.ok(supportsManaged("asr", "ares") && supportsManaged("llm", "openai") && supportsManaged("tts", "minimax"));
+  for (const [stage, vendor] of [["asr", "openai"], ["llm", "gemini"], ["tts", "elevenlabs"]]) {
+    assert.equal(supportsManaged(stage, vendor), false);
+    assert.throws(() => checkStage(stage, { vendor, credential: managed }), /stored secret/);
+  }
+  assert.deepEqual(managedModels("tts", "openai"), ["tts-1"]);
+  assert.deepEqual(withoutOwnKeySettings({ vendor: "minimax", params: { group_id: "1", model: "m" } }).params, { model: "m" });
 });
 
 test("an edited LLM saved as `google` moves to `vertexai`", () => {
@@ -256,11 +270,11 @@ test("Generic HTTP TTS sends its endpoint as the stage URL and needs an own key"
   assert.deepEqual(ttsStage("minimax", { url }), minimax);
   assert.deepEqual(ttsFormParams({ ...minimax, url: "https://other.example.com" }), { url });
 
-  checkTtsStage({ ...stage, credential: ownKey("api_key") });
-  checkTtsStage(stage); // a kept saved key is not repeated
-  assert.throws(() => checkTtsStage({ ...stage, credential: managed }), /stored secret/);
+  checkStage("tts", { ...stage, credential: ownKey("api_key") });
+  checkStage("tts", stage); // a kept saved key is not repeated
+  assert.throws(() => checkStage("tts", { ...stage, credential: managed }), /stored secret/);
   for (const bad of [undefined, "http://tts.example.com"]) {
-    assert.throws(() => checkTtsStage({ ...stage, url: bad }), /HTTPS endpoint/);
+    assert.throws(() => checkStage("tts", { ...stage, url: bad }), /HTTPS endpoint/);
   }
 
   // Edit the endpoint, then switch away.
@@ -280,9 +294,9 @@ test("Generic HTTP TTS sends its endpoint as the stage URL and needs an own key"
 
 test("ARES keywords stop at 128, stay managed, and are removed when cleared", () => {
   const keywords = (count) => ({ keywords: Array.from({ length: count }, (_, index) => `word${index}`) });
-  checkAresKeywords({});
-  checkAresKeywords(keywords(128));
-  assert.throws(() => checkAresKeywords(keywords(129)), /at most 128 keywords/);
+  checkStage("asr", { vendor: "ares", params: {} });
+  checkStage("asr", { vendor: "ares", params: keywords(128) });
+  assert.throws(() => checkStage("asr", { vendor: "ares", params: keywords(129) }), /at most 128 keywords/);
 
   const ares = (params) => ({ vendor: "ares", language: "en-US", params, credential: managed });
   const asr = ares({ keywords: ["Agora"], other: 1 });
