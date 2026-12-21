@@ -364,3 +364,12 @@ export function checkTtsStage(stage) {
     throw new Error("Generic HTTP TTS requires an HTTPS endpoint.");
   }
 }
+
+export const MAX_ARES_KEYWORDS = 128;
+
+/** @param {Record<string, unknown>} params */
+export function checkAresKeywords(params) {
+  if (Array.isArray(params.keywords) && params.keywords.length > MAX_ARES_KEYWORDS) {
+    throw new Error(`ARES accepts at most ${MAX_ARES_KEYWORDS} keywords.`);
+  }
+}

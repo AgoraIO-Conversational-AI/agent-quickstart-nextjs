@@ -40,9 +40,11 @@ import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
 import {
   agentUpdatePatch,
   campaignContactsFromText,
+  checkAresKeywords,
   checkTtsStage,
   credentialFieldName,
   llmVendorFromSaved,
+  MAX_ARES_KEYWORDS,
   ttsFormParams,
   ttsStage,
   withoutEndpoints,
@@ -980,7 +982,10 @@ export function AgentStudioPanel({
     };
 
     const tts = withCredential("tts", ttsStage(ttsVendor, ttsParams), ttsCredential);
-    if (validate) checkTtsStage(tts);
+    if (validate) {
+      checkTtsStage(tts);
+      if (asrVendor === "ares") checkAresKeywords(asrParams);
+    }
 
     const greeting = greetingMessage.trim();
     return {
@@ -995,6 +1000,7 @@ export function AgentStudioPanel({
             ? {
                 vendor: "ares",
                 language: asrLanguage.trim(),
+                params: asrParams,
                 credential: { mode: "managed" },
               }
             : withCredential(
@@ -2053,15 +2059,27 @@ export function AgentStudioPanel({
                   const moduleControl =
                     type === "asr" ? (
                       asrVendor === "ares" ? (
-                        <div className="max-w-sm space-y-2">
-                          <Label htmlFor="asrLanguage">Language</Label>
-                          <Input
-                            id="asrLanguage"
-                            value={asrLanguage}
-                            onChange={(event) => setAsrLanguage(event.target.value)}
-                            placeholder="en-US"
-                            required
+                        <div className="space-y-4">
+                          <div className="max-w-sm space-y-2">
+                            <Label htmlFor="asrLanguage">Language</Label>
+                            <Input
+                              id="asrLanguage"
+                              value={asrLanguage}
+                              onChange={(event) => setAsrLanguage(event.target.value)}
+                              placeholder="en-US"
+                              required
+                            />
+                          </div>
+                          <ProviderConfigFields
+                            kind="asr"
+                            managed
+                            vendor={asrVendor}
+                            values={asrProviderValues}
+                            onChange={setAsrProviderValues}
                           />
+                          <p className="text-muted-foreground text-xs">
+                            Optional. Names and terms ARES should listen for, separated by commas, up to {MAX_ARES_KEYWORDS}.
+                          </p>
                         </div>
                       ) : (
                         <div className="space-y-4">

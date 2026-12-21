@@ -263,6 +263,9 @@ browser never handles ETags (last write wins).
 
 ### Provider notes
 
+- **ARES keywords** are optional names and terms that ARES should recognize more
+  reliably, such as product names. Separate them with commas, up to 128. Empty
+  the field and save to remove them. ARES always uses Agora managed credentials.
 - **Generic HTTP TTS** connects the agent to your own text-to-speech server, if
   it accepts OpenAI-style speech requests. Enter its public HTTPS address and
   choose a stored secret as its key; Agora managed credentials do not apply. The

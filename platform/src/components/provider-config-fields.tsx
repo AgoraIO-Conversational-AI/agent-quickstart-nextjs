@@ -24,7 +24,7 @@ const choices = (...values: string[]) => values.map((value) => ({ label: value, 
 const rates = choices("8000", "16000", "22050", "24000", "44100", "48000");
 
 const ASR: Record<string, Field[]> = {
-  ares: [],
+  ares: [f("keywords", "Keywords", { type: "csv", placeholder: "Agora, conversational AI" })],
   deepgram: [f("model", "Model", { type: "select", defaultValue: "nova-3", options: choices("nova-3", "nova-2"), section: "model" }), f("url", "WebSocket URL", { type: "url", defaultValue: "wss://api.deepgram.com/v1/listen" }), f("keyterm", "Keywords", { placeholder: "Agora%20Winnfield" })],
   microsoft: [f("phrase_list", "Phrase list", { type: "csv", placeholder: "Agora, conversational AI" })],
   openai: [f("input_audio_transcription.model", "Model", { defaultValue: "gpt-4o-mini-transcribe", required: true, section: "model" }), f("input_audio_transcription.prompt", "Transcription prompt", { type: "textarea", defaultValue: "Transcribe the caller accurately." })],

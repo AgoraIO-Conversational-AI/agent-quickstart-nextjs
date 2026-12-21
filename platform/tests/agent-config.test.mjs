@@ -7,6 +7,7 @@ import { isValidPhoneNumber } from "libphonenumber-js";
 import {
   agentUpdatePatch,
   campaignContactsFromText,
+  checkAresKeywords,
   checkTtsStage,
   credentialFieldName,
   diffAgentPatch,
@@ -274,5 +275,22 @@ test("Generic HTTP TTS sends its endpoint as the stage URL and needs an own key"
     params: { voice: "coral", model: null, response_format: null, sample_rate: null },
     url: null,
     headers: null,
+  });
+});
+
+test("ARES keywords stop at 128, stay managed, and are removed when cleared", () => {
+  const keywords = (count) => ({ keywords: Array.from({ length: count }, (_, index) => `word${index}`) });
+  checkAresKeywords({});
+  checkAresKeywords(keywords(128));
+  assert.throws(() => checkAresKeywords(keywords(129)), /at most 128 keywords/);
+
+  const ares = (params) => ({ vendor: "ares", language: "en-US", params, credential: managed });
+  const asr = ares({ keywords: ["Agora"], other: 1 });
+  const saved = savedAgent({ asr });
+  assert.deepEqual(update(saved, form({ asr }), form({ asr: ares({ keywords: ["Agora", "ConvoAI"], other: 1 }) })), {
+    pipeline: { asr: { params: { keywords: ["Agora", "ConvoAI"] } } },
+  });
+  assert.deepEqual(update(saved, form({ asr }), form({ asr: ares({ other: 1 }) })), {
+    pipeline: { asr: { params: { keywords: null } } },
   });
 });
