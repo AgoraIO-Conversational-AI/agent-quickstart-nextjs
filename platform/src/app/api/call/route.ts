@@ -57,7 +57,8 @@ export async function POST(req: Request) {
     return NextResponse.json({
       ok: true,
       agentSessionId: session.agent_session_id ?? null,
-      status: session.status || "STARTING",
+      // Clause GA start returns 201 with the unified Session and a lowercase status.
+      status: session.status,
     });
   } catch (error) {
     const response = v3ErrorJson(error);

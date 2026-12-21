@@ -1,5 +1,9 @@
 # Documentation validation notes
 
+## 2026-12-21 — Clause GA SDK sync
+
+All 26 tests, lint, typecheck and the production build passed on SDK commit `53ba4ec`. Mocked HTTP verified the `201` GA `Session` start, lowercase statuses, `:speak`/`:inject`/bodyless `:interrupt` receipts, the 512-byte speak cap, the secret-creation `Idempotency-Key`, `IdempotencyKeyConflictError` (409) and `V3TimeoutError` (504) mapping. Unit tests cover the GA agent merge patch, SIP-username campaign contacts and removal of the retired `humeai` vendor. No calls were placed.
+
 ## 2026-12-18 — Session stop
 
 All 13 tests, lint and the production build passed on SDK commit `eb63537`. Mocked HTTP verified Basic authentication, session start, retrieval and the bodyless `:stop` action. The client now exposes resources directly.

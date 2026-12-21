@@ -2,6 +2,7 @@
 // Kept in plain ESM so `node --test` can exercise it with a fake SDK client.
 
 import {
+  IdempotencyKeyConflictError,
   V3ConfigurationError,
   V3ConnectionError,
   V3Error,
@@ -18,12 +19,18 @@ export const V3_RESOURCES = new Set([
 ]);
 
 const CAMPAIGN_ACTIONS = new Set(["pause", "resume", "cancel"]);
+// Clause GA session actions: `:stop` and `:interrupt` take no body; `:speak` and
+// `:inject` take a JSON body and return a SessionActionReceipt.
+const SESSION_ACTIONS = new Set(["stop", "speak", "inject", "interrupt"]);
+/** Operations whose request carries a browser-supplied JSON body. */
+export const V3_BODY_OPERATIONS = new Set(["create", "update", "speak", "inject"]);
 const INT_QUERY_KEYS = new Set(["limit", "started_after", "started_before"]);
 const LIST_QUERY_KEYS = {
   agents: ["limit", "cursor", "order"],
   secrets: ["limit", "cursor", "order"],
   numbers: ["limit", "cursor", "order"],
   campaigns: ["limit", "cursor", "order", "status"],
+  // GET /sessions does not accept `order` in the GA contract.
   sessions: [
     "limit",
     "cursor",
@@ -75,6 +82,10 @@ export const V3_BODY_FIELDS = {
     ],
     update: ["lifecycle", "pacing", "schedule", "transport"],
   },
+  sessions: {
+    speak: ["text", "if_busy", "interruption"],
+    inject: ["messages", "if_busy", "interruption"],
+  },
 };
 
 /** Require a JSON object whose keys are all documented for this write. */
@@ -117,8 +128,8 @@ export function resolveV3Operation(method, parts) {
     if (resource === "campaigns" && CAMPAIGN_ACTIONS.has(action)) {
       return { resource, id, op: action };
     }
-    if (resource === "sessions" && action === "stop") {
-      return { resource, id, op: "stop" };
+    if (resource === "sessions" && SESSION_ACTIONS.has(action)) {
+      return { resource, id, op: action };
     }
     throw unknownEndpoint();
   }
@@ -140,7 +151,10 @@ export function listQuery(resource, searchParams) {
   for (const key of LIST_QUERY_KEYS[resource] ?? []) {
     const value = searchParams.get(key);
     if (value === null || value === "") continue;
-    if (INT_QUERY_KEYS.has(key)) {
+    if (resource === "sessions" && key === "status") {
+      // GA session statuses are lowercase; accept the preview's uppercase spelling.
+      query[key] = value.toLowerCase();
+    } else if (INT_QUERY_KEYS.has(key)) {
       const parsed = Number(value);
       if (!Number.isInteger(parsed)) {
         throw new V3RouteError(400, `Query parameter ${key} must be an integer.`);
@@ -168,23 +182,43 @@ async function currentETag(api, ref) {
   return etag;
 }
 
+const IDEMPOTENT_CREATES = new Set(["secrets"]);
+
+/**
+ * Read an optional `Idempotency-Key` for writes that accept one. Only secret set
+ * creation is proxied with a key; other operations ignore the header.
+ * @param {{resource: string, op: string}} operation
+ * @param {Headers} headers
+ * @returns {string | undefined}
+ */
+export function idempotencyKeyFor(operation, headers) {
+  if (operation.op !== "create" || !IDEMPOTENT_CREATES.has(operation.resource)) {
+    return undefined;
+  }
+  const key = headers.get("idempotency-key")?.trim();
+  return key ? key : undefined;
+}
+
 /**
  * Execute a resolved operation against the SDK's Platform resources.
  * Conditional writes read the current ETag first (last write wins).
+ * @param {{idempotencyKey?: string}} [options]
  */
-export async function executeV3Operation(v3, operation, body, query = {}) {
+export async function executeV3Operation(v3, operation, body, query = {}, options = {}) {
   const { resource, id, op } = operation;
   const api = v3[resource];
   const ref = id === undefined ? {} : { [idKey(resource)]: id };
-  const input =
-    op === "create" || op === "update"
-      ? validateV3Body(resource, op, body)
-      : {};
+  const input = V3_BODY_OPERATIONS.has(op)
+    ? validateV3Body(resource, op, body)
+    : {};
 
   switch (op) {
     case "list":
       return api.list(query);
     case "create":
+      if (options.idempotencyKey && IDEMPOTENT_CREATES.has(resource)) {
+        return api.create({ ...input, idempotencyKey: options.idempotencyKey });
+      }
       return api.create(input);
     case "get":
       return api.get(ref);
@@ -201,7 +235,13 @@ export async function executeV3Operation(v3, operation, body, query = {}) {
       }
       return api.delete(ref);
     case "stop":
-      return api.stop(ref);
+    case "interrupt":
+      // Bodyless actions; the SDK sends no request body.
+      return api[op](ref);
+    case "speak":
+    case "inject":
+      // The SDK enforces the GA limits (for example 512 UTF-8 bytes of speak text).
+      return api[op]({ ...input, ...ref });
     default:
       return api[op](ref);
   }
@@ -231,6 +271,19 @@ export function v3ErrorResponse(error) {
   if (error instanceof V3ConnectionError) {
     console.warn("[v3] connection error", error.cause ?? error);
     return { status: 502, body: { error: "Could not reach the Agora v3 API." } };
+  }
+  if (error instanceof IdempotencyKeyConflictError) {
+    // The API does not replay the original response: reconcile before retrying with the same key.
+    return {
+      status: 409,
+      body: {
+        error:
+          "This request was already submitted with the same Idempotency-Key. Refresh to see the result before retrying.",
+        reason: error.reason ?? "IdempotencyKeyConflict",
+        requestId: error.requestId ?? null,
+        details: error.body ?? null,
+      },
+    };
   }
   if (error instanceof V3Error) {
     const upstreamFailed = error.statusCode >= 400;

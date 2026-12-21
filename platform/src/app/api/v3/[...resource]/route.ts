@@ -4,8 +4,10 @@ import { getSessionUser } from "@/lib/auth";
 import { getV3Client, v3ErrorJson } from "@/lib/v3-client";
 import {
   executeV3Operation,
+  idempotencyKeyFor,
   listQuery,
   resolveV3Operation,
+  V3_BODY_OPERATIONS,
   validateV3Body,
 } from "@/lib/v3-contract.mjs";
 
@@ -29,7 +31,7 @@ async function handle(req: Request, context: RouteContext) {
     if (operation.op === "list") {
       query = listQuery(operation.resource, new URL(req.url).searchParams);
     }
-    if (operation.op === "create" || operation.op === "update") {
+    if (V3_BODY_OPERATIONS.has(operation.op)) {
       body = validateV3Body(
         operation.resource,
         operation.op,
@@ -48,7 +50,9 @@ async function handle(req: Request, context: RouteContext) {
   }
 
   try {
-    const data = await executeV3Operation(v3, operation, body, query);
+    const data = await executeV3Operation(v3, operation, body, query, {
+      idempotencyKey: idempotencyKeyFor(operation, req.headers),
+    });
     return NextResponse.json(data ?? null);
   } catch (error) {
     return v3ErrorJson(error);

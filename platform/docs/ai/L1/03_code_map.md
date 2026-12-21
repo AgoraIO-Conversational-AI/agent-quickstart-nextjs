@@ -4,8 +4,9 @@
 - `src/components/agent-studio-panel.tsx`: v3 agent creation and merge-patch updates, guarded deletion, extract variables, secret sets, SIP-trunk numbers, campaigns (pause/resume/cancel), and workflow UI.
 - `src/components/project-switcher.tsx`: safe project list, switch, and create UI.
 - `src/components/provider-config-fields.tsx`: provider-specific model, URL, voice, language, and parameter defaults.
-- `src/data/tts-voice-catalogs.ts`: provider voice-field paths and official voice-list links. Scraped catalogs are retained under `src/data/tts-voice-id-options/` for future selector support.
-- `src/components/studio-call-panel.tsx`: one session's status and `analysis.result` polling.
+- `src/data/tts-voice-catalogs.ts`: provider voice-field paths and official voice-list links. Scraped catalogs are retained under `src/data/tts-voice-id-options/` for future selector support (the retired `humeai` catalog was removed).
+- `src/lib/agent-config.mjs`: Clause GA agent merge patch (`agentPatch`) and campaign contact parsing (E.164 or SIP username).
+- `src/components/studio-call-panel.tsx`: one session's status, `failure`, and `analysis.result` polling, plus live Speak and Interrupt actions.
 - `src/components/studio-call-history.tsx`: recent sessions, filtered by saved agent ID in `session-state.mjs` (the v3 session list has no agent filter).
 - `src/components/v3-api.ts`: browser fetch wrapper for `/api/v3/*` with error extraction and list-page helpers.
 - `src/app/api/v3/[...resource]/route.ts`: authenticated v3 resource routes backed by the SDK.

@@ -37,6 +37,10 @@ import { Label } from "@/components/ui/label";
 import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
+import {
+  agentPatch,
+  campaignContactsFromText as parseCampaignContacts,
+} from "@/lib/agent-config.mjs";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -105,82 +109,9 @@ type CampaignContact = {
   values?: Record<string, string>;
 };
 
-function parseCsvRows(value: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-    if (character === '"') {
-      if (quoted && value[index + 1] === '"') {
-        field += '"';
-        index += 1;
-      } else {
-        quoted = !quoted;
-      }
-    } else if (character === "," && !quoted) {
-      row.push(field.trim());
-      field = "";
-    } else if ((character === "\n" || character === "\r") && !quoted) {
-      if (character === "\r" && value[index + 1] === "\n") index += 1;
-      row.push(field.trim());
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += character;
-    }
-  }
-
-  row.push(field.trim());
-  if (row.some(Boolean)) rows.push(row);
-  return rows;
-}
-
+// Recipients are E.164 numbers or SIP usernames/extensions (Clause GA campaigns).
 function campaignContactsFromText(value: string): CampaignContact[] {
-  const rows = parseCsvRows(value);
-  if (rows.length === 0) return [];
-
-  const headers = rows[0].map((header) =>
-    header.replace(/^\uFEFF/, "").trim(),
-  );
-  const normalizedHeaders = headers.map((header) => header.toLowerCase());
-  const phoneIndex = normalizedHeaders.indexOf("phone_number");
-
-  if (phoneIndex >= 0) {
-    return rows.slice(1).map((values, index) => {
-      const phone = values[phoneIndex]?.trim() || "";
-      if (!isValidPhoneNumber(phone)) {
-        throw new Error(`CSV row ${index + 2} has an invalid phone_number.`);
-      }
-      // Extra columns become per-contact values for the agent's declared variables.
-      const contactValues = Object.fromEntries(
-        headers.flatMap((header, columnIndex) => {
-          const cell = values[columnIndex]?.trim();
-          return header && cell && columnIndex !== phoneIndex
-            ? [[normalizedHeaders[columnIndex], cell]]
-            : [];
-        }),
-      );
-      return Object.keys(contactValues).length > 0
-        ? { phone, values: contactValues }
-        : { phone };
-    });
-  }
-
-  return rows.map((values, index) => {
-    const first = values[0]?.trim() || "";
-    const second = values[1]?.trim() || "";
-    const phone = isValidPhoneNumber(second) ? second : first;
-    if (!isValidPhoneNumber(phone)) {
-      throw new Error(`Recipient row ${index + 1} has an invalid phone number.`);
-    }
-    return phone === second && first
-      ? { phone, values: { contact_name: first } }
-      : { phone };
-  });
+  return parseCampaignContacts(value, isValidPhoneNumber);
 }
 
 type ProviderKind = "asr" | "llm" | "tts";
@@ -219,26 +150,6 @@ function choiceFromCredential(value: unknown): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-// JSON merge patch from the loaded agent to the edited one: keys that were
-// removed become null. Write-only credentials are never cleared implicitly.
-function mergePatch(
-  previous: unknown,
-  next: Record<string, unknown>,
-): Record<string, unknown> {
-  const patch: Record<string, unknown> = { ...next };
-  if (!isRecord(previous)) return patch;
-  for (const [key, value] of Object.entries(previous)) {
-    if (key === "credential") continue;
-    const nextValue = next[key];
-    if (!(key in next)) {
-      if (value !== null && value !== undefined) patch[key] = null;
-    } else if (isRecord(value) && isRecord(nextValue)) {
-      patch[key] = mergePatch(value, nextValue);
-    }
-  }
-  return patch;
 }
 
 const DEFAULT_VARIABLES = {
@@ -309,8 +220,8 @@ const TTS_VENDORS = alphabetizeProviders([
   { value: "deepgram", label: "Deepgram" },
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "fishaudio", label: "Fish Audio" },
+  { value: "generic_http", label: "Generic HTTP · OpenAI compatible" },
   { value: "google", label: "Google" },
-  { value: "humeai", label: "Hume AI" },
   { value: "microsoft", label: "Microsoft Azure" },
   { value: "minimax", label: "MiniMax" },
   { value: "murf", label: "Murf" },
@@ -709,6 +620,13 @@ export function AgentStudioPanel({
       setVariablesJson(JSON.stringify(detail.variables || {}, null, 2));
       const pipeline = detail.pipeline;
       if (!isRecord(pipeline)) return;
+      if (pipeline.mode === "realtime") {
+        setNotice({
+          kind: "warning",
+          message:
+            "This agent uses a realtime (speech-to-speech) pipeline. The studio edits cascaded pipelines, so saving here switches it to cascaded ASR, LLM and TTS.",
+        });
+      }
 
       const asr = nestedRecord(pipeline, ["asr"]);
       setAsrVendor(nestedString(asr, ["vendor"]) || "ares");
@@ -731,7 +649,14 @@ export function AgentStudioPanel({
 
       const tts = nestedRecord(pipeline, ["tts"]);
       setTtsVendor(nestedString(tts, ["vendor"]) || "minimax");
-      setTtsParamsJson(providerParamsJson(nestedRecord(tts, ["params"])));
+      // Generic HTTP TTS keeps its endpoint in the top-level `url`; the form edits it with the params.
+      const ttsUrl = nestedString(tts, ["url"]);
+      setTtsParamsJson(
+        providerParamsJson({
+          ...nestedRecord(tts, ["params"]),
+          ...(nestedString(tts, ["vendor"]) === "generic_http" && ttsUrl ? { url: ttsUrl } : {}),
+        }),
+      );
       setTtsModel(
         nestedString(tts, ["params", "model"]) ||
           nestedString(tts, ["params", "model_id"]),
@@ -839,6 +764,8 @@ export function AgentStudioPanel({
       } else {
         await v3Fetch("secrets", {
           method: "POST",
+          // A fresh key per save: a duplicate submission returns 409 instead of a second write.
+          headers: { "Idempotency-Key": crypto.randomUUID() },
           body: JSON.stringify({
             name: setName,
             secrets: { [keyName]: secretValue },
@@ -945,6 +872,9 @@ export function AgentStudioPanel({
         "Choose Agora managed or a stored secret for every provider.",
       );
     }
+    if (ttsVendor === "generic_http" && ttsCredential === MANAGED_CREDENTIAL) {
+      throw new Error("Generic HTTP TTS needs a stored secret, not Agora managed credentials.");
+    }
 
     let variables: unknown;
     try {
@@ -1002,7 +932,10 @@ export function AgentStudioPanel({
     };
     for (const [key, value] of Object.entries(llmConfig)) {
       if (key === "params") continue;
-      if (key === "url" || key === "model") {
+      if (key === "url" && llmCredential === MANAGED_CREDENTIAL) {
+        // A custom endpoint needs BYOK; managed credentials only use Agora's own endpoint.
+        continue;
+      } else if (key === "url" || key === "model") {
         llm[key] = value;
       } else if (key === "headers") {
         llm.headers = parseProviderParams(String(value), "LLM headers");
@@ -1020,6 +953,17 @@ export function AgentStudioPanel({
       return credential ? { ...config, credential } : config;
     };
 
+    // ARES is always Agora managed; optional `keywords` go in its params.
+    const aresParams = Array.isArray(documentedAsrParams.keywords)
+      ? { keywords: documentedAsrParams.keywords }
+      : {};
+    // Generic HTTP TTS takes its endpoint as the stage `url`, not a param.
+    const { url: genericTtsUrl, ...genericTtsParams } = ttsParams;
+    const tts =
+      ttsVendor === "generic_http"
+        ? { vendor: ttsVendor, url: genericTtsUrl, params: genericTtsParams }
+        : { vendor: ttsVendor, params: ttsParams };
+
     const greeting = greetingMessage.trim();
     return {
       agent_name: agentName.trim(),
@@ -1033,6 +977,7 @@ export function AgentStudioPanel({
             ? {
                 vendor: "ares",
                 language: asrLanguage.trim(),
+                ...(Object.keys(aresParams).length > 0 ? { params: aresParams } : {}),
                 credential: { mode: "managed" },
               }
             : withCredential(
@@ -1044,10 +989,7 @@ export function AgentStudioPanel({
                 asrCredential,
               ),
         llm: withCredential(llm, llmCredential),
-        tts: withCredential(
-          { vendor: ttsVendor, params: ttsParams },
-          ttsCredential,
-        ),
+        tts: withCredential(tts, ttsCredential),
         turn_detection: {
           start_of_speech: { type: "vad", prefix_padding_ms: 800 },
           end_of_speech: { type: "vad", silence_duration_ms: 480 },
@@ -1119,7 +1061,7 @@ export function AgentStudioPanel({
     setSavingAgent(true);
     setNotice(null);
     try {
-      const patch = mergePatch(loadedAgentRef.current, buildAgentBody());
+      const patch = agentPatch(loadedAgentRef.current, buildAgentBody());
       const updated = await v3Fetch<AgentSummary>(
         `agents/${encodeURIComponent(selectedAgentId)}`,
         { method: "PATCH", body: JSON.stringify(patch) },
@@ -2078,14 +2020,23 @@ export function AgentStudioPanel({
                   const moduleControl =
                     type === "asr" ? (
                       asrVendor === "ares" ? (
-                        <div className="max-w-sm space-y-2">
-                          <Label htmlFor="asrLanguage">Language</Label>
-                          <Input
-                            id="asrLanguage"
-                            value={asrLanguage}
-                            onChange={(event) => setAsrLanguage(event.target.value)}
-                            placeholder="en-US"
-                            required
+                        <div className="space-y-4">
+                          <div className="max-w-sm space-y-2">
+                            <Label htmlFor="asrLanguage">Language</Label>
+                            <Input
+                              id="asrLanguage"
+                              value={asrLanguage}
+                              onChange={(event) => setAsrLanguage(event.target.value)}
+                              placeholder="en-US"
+                              required
+                            />
+                          </div>
+                          <ProviderConfigFields
+                            kind="asr"
+                            vendor={asrVendor}
+                            values={asrProviderValues}
+                            onChange={setAsrProviderValues}
+                            section="settings"
                           />
                         </div>
                       ) : (
@@ -2151,7 +2102,9 @@ export function AgentStudioPanel({
                               Keep the saved BYOK credential
                             </option>
                           )}
-                          <option value={MANAGED_CREDENTIAL}>Agora managed</option>
+                          {!(type === "tts" && ttsVendor === "generic_http") && (
+                            <option value={MANAGED_CREDENTIAL}>Agora managed</option>
+                          )}
                           {secretOptions.map((reference) => (
                             <option key={reference} value={reference}>
                               {reference}
@@ -2493,7 +2446,7 @@ export function AgentStudioPanel({
                 required
               />
               <p className="text-muted-foreground text-xs">
-                Enter one E.164 number per line, use name,number, or upload a CSV with a phone_number column. Additional columns become contact values for the agent&apos;s declared variables.
+                Enter one E.164 number or SIP username per line, use name,number, or upload a CSV with a phone_number column. Additional columns become contact values for the agent&apos;s declared variables.
               </p>
             </div>
             <div className="space-y-4 rounded-xl border border-border bg-muted/15 p-4">

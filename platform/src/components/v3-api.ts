@@ -6,13 +6,29 @@ export type V3List<T> = {
   next_cursor?: string | null;
 };
 
+/** Clause GA session status. The API returns lowercase values. */
 export type SessionStatus =
-  | "IDLE"
-  | "STARTING"
-  | "RUNNING"
-  | "STOPPING"
-  | "STOPPED"
-  | "FAILED";
+  | "idle"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "stopped"
+  | "failed";
+
+/** Structured reason a session failed (`status: "failed"`). */
+export type SessionFailure = {
+  code: string;
+  provider?: string | null;
+  message: string;
+  ts?: number;
+};
+
+/** Receipt returned by the `:speak`, `:inject` and `:interrupt` session actions. */
+export type SessionActionReceipt = {
+  agent_session_id: string;
+  channel: string;
+  start_ts: number;
+};
 
 export type SessionAnalysis = {
   status?: "pending" | "completed" | "failed" | "skipped";
@@ -22,19 +38,26 @@ export type SessionAnalysis = {
   error?: string | null;
 };
 
+/** The unified GA `Session`, plus optional extraction analysis on retrieve. */
 export type SessionDetail = {
   agent_session_id: string;
   agent_name?: string;
   agent_id?: string | null;
-  labels?: Record<string, string>;
-  failure?: { code: string; message: string } | null;
+  labels?: Record<string, string> | null;
+  failure?: SessionFailure | null;
   create_ts?: number;
   start_ts?: number | null;
   stop_ts?: number | null;
-  status?: SessionStatus | Lowercase<SessionStatus>;
-  message?: string | null;
+  status?: SessionStatus;
   analysis?: SessionAnalysis | null;
 };
+
+/** Maximum `:speak` text length in UTF-8 bytes. */
+export const SPEAK_MAX_BYTES = 512;
+
+export function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
 
 export function apiError(value: unknown, fallback: string): string {
   if (typeof value !== "object" || value === null) return fallback;
@@ -53,9 +76,11 @@ export async function v3Fetch<T = unknown>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body) headers.set("Content-Type", "application/json");
   const response = await fetch(`/api/v3/${path}`, {
     ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    headers,
     cache: "no-store",
   });
   const data: unknown = await response.json().catch(() => null);

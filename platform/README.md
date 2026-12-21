@@ -5,9 +5,9 @@ Run the commands below from `platform/`. For the browser voice agent, see the [R
 A standalone Next.js application for managing Agora Conversational AI v3
 (preview) resources and testing outbound voice agents. The server uses the
 [`agora-agents`](https://www.npmjs.com/package/agora-agents) SDK
-`eb63537` low-level v3 client.
+`53ba4ec` (Clause GA contract) low-level v3 client.
 
-> **Preview:** the v3 API and `agora-agents@eb63537` are pre-release.
+> **Pre-release:** `agora-agents@53ba4ec` is a pinned source revision of the Clause GA SDK.
 
 The application uses Next.js 16 App Router, React 19, TypeScript, and Tailwind
 CSS. Client components provide the Studio workflow, while Node.js route
@@ -242,8 +242,11 @@ The application has no database or Redis dependency.
    server-side.
 
 Resources are `agents`, `secrets`, `numbers`, `campaigns`, and `sessions`.
-Lists accept `limit`, `cursor`, and `order`; sessions also accept `status`,
-`channel`, `started_after`, and `started_before`; campaigns accept `status`.
+Lists accept `limit`, `cursor`, and `order`; sessions accept `limit`, `cursor`,
+`status` (lowercase, comma-separated; uppercase input is lowercased),
+`channel`, `started_after`, and `started_before`, but not `order`; campaigns
+accept `status`. Secret set creation forwards an optional `Idempotency-Key`
+request header; a reused key returns `409` with reason `IdempotencyKeyConflict`.
 
 Agent, number, and campaign updates and secret-set deletes need an ETag. The
 server reads the current ETag with a GET and sends it as `If-Match`, so the
@@ -256,8 +259,8 @@ browser never handles ETags (last write wins).
 2. The server starts a v3 session with
    `transport: {type: "telephony", from: phoneNumberId, to}`, a 120 s idle
    timeout, and a 300 s maximum duration.
-3. The response is `{ok, agentSessionId, status}`; status defaults to
-   `STARTING`.
+3. Agora answers `201` with the unified GA `Session`. The response is
+   `{ok, agentSessionId, status}` with a lowercase status such as `starting`.
 4. The browser polls `GET /api/v3/sessions/{agentSessionId}` for status and
    structured failures. Polling ends on `stopped` or `failed` unless analysis
    is explicitly pending, in which case polling continues for up to one minute.
@@ -276,9 +279,15 @@ browser never handles ETags (last write wins).
 | `GET`, `PATCH`, `DELETE` | `/api/v3/{resource}/{id}` | Get, update, or delete one resource (sessions: GET only) |
 | `POST` | `/api/v3/campaigns/{id}/{pause\|resume\|cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a running session |
+| `POST` | `/api/v3/sessions/{id}/speak` | Speak `{text, if_busy?, interruption?}` (max 512 UTF-8 bytes) |
+| `POST` | `/api/v3/sessions/{id}/inject` | Inject `{messages: [{role: "user", content}], if_busy?, interruption?}` |
+| `POST` | `/api/v3/sessions/{id}/interrupt` | Interrupt the agent without ending the session (no body) |
 | `POST` | `/api/call` | Place a one-off outbound test call (v3 session) |
 
 The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
+Speak, inject, and interrupt map to `:speak`, `:inject`, and bodyless
+`:interrupt` and return a `SessionActionReceipt`. The live call panel offers
+Speak and Interrupt while the session is `running`.
 
 Unknown API mutations return JSON `404` responses. Unknown API GET requests
 return JSON `405` responses.
@@ -302,6 +311,7 @@ return JSON `405` responses.
 │   │   ├── agora-sso.ts                     OAuth and customer profile lookup
 │   │   ├── v3-client.ts                     agora-agents v3 client + error JSON
 │   │   ├── v3-contract.mjs                  v3 route table, ETag writes, call body
+│   │   ├── agent-config.mjs                 GA agent merge patch, campaign contacts
 │   │   ├── studio-api.ts                    console projects HTTP client
 │   │   ├── env.ts                           required server configuration
 │   │   └── parity-contract.mjs              shared validation helpers
@@ -325,7 +335,7 @@ return JSON `405` responses.
   create an unrestricted forward proxy.
 - Preserve upstream status codes and error bodies from SDK `V3Error`s.
 - Validate outbound call input before starting a session.
-- Keep `agentSessionId` nullable and default missing call status to `STARTING`.
+- Keep `agentSessionId` nullable; session statuses are lowercase GA values.
 - Keep unknown API handling separate from page rendering.
 - Use bounded external requests and preserve safe logging/redaction.
 - Mock external HTTP boundaries in tests. Unit tests must not require live

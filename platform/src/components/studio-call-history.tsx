@@ -141,8 +141,10 @@ export function StudioCallHistory({
                           ? ` · ${Math.max(0, Math.round((session.stop_ts - session.start_ts) / (session.start_ts > 10_000_000_000 ? 1000 : 1)))}s`
                           : ""}
                       </p>
-                      {(session.failure?.message ?? session.message) && (
-                        <p className="text-muted-foreground mt-1 text-xs">{(session.failure?.message ?? session.message)}</p>
+                      {session.failure?.message && (
+                        <p className="text-muted-foreground mt-1 text-xs">
+                          {session.failure.code}: {session.failure.message}
+                        </p>
                       )}
                     </div>
                     <Badge

@@ -1,6 +1,6 @@
 # Agora Studio API demo: repo card
 
-> Standalone Next.js demo for managing and exercising Agora Conversational AI v3 (preview) resources via the `agora-agents@eb63537` SDK.
+> Standalone Next.js demo for managing and exercising Agora Conversational AI v3 (preview) resources via the `agora-agents@53ba4ec` SDK (Clause GA contract).
 
 ## Identity
 
@@ -11,7 +11,7 @@
 | Persistent state | Agora v3 API only (through the SDK) |
 | Local transient state | In-memory React state for unsaved form edits |
 | Authentication | Agora SSO in production; bypass mode in local development |
-| Last reviewed | 2026-12-17 |
+| Last reviewed | 2026-12-21 |
 
 ## Main flow
 
