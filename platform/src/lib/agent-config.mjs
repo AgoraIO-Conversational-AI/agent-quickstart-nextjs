@@ -86,6 +86,122 @@ export function agentPatch(previous, next) {
   return merge(isRecord(previous) ? previous : {}, next, "");
 }
 
+const VARIABLE_BOOLEAN_FIELDS = new Set(["extract", "required"]);
+
+/** @param {unknown} a @param {unknown} b @returns {boolean} */
+function deepEqual(a, b) {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((item, index) => deepEqual(item, b[index]));
+  }
+  if (typeof a === "object") {
+    const recordA = /** @type {Record<string, unknown>} */ (a);
+    const recordB = /** @type {Record<string, unknown>} */ (b);
+    const keysA = Object.keys(recordA);
+    const keysB = Object.keys(recordB);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(recordB, key) &&
+        deepEqual(recordA[key], recordB[key]),
+    );
+  }
+  return false;
+}
+
+/**
+ * Build a minimal JSON merge patch (`PATCH /agents/{id}`) by diffing only the
+ * form-managed baseline snapshot against the edited form body.
+ *
+ * Unmanaged server fields (such as `pipeline.llm.tools`, `mcp_servers`,
+ * `turn_detection`, `silence_config`, `messages`, or `filler_words`) are never
+ * in `baseline` and are therefore never implicitly nulled or overwritten.
+ *
+ * @param {Record<string, unknown>} baseline
+ * @param {Record<string, unknown>} next
+ * @returns {Record<string, unknown>}
+ */
+export function diffAgentPatch(baseline, next) {
+  /**
+   * @param {Record<string, unknown>} old
+   * @param {Record<string, unknown>} desired
+   * @param {string} path
+   * @returns {Record<string, unknown>}
+   */
+  const diff = (old, desired, path) => {
+    const stage = path.startsWith("pipeline.") && PIPELINE_STAGES.has(path.slice(9));
+    const segments = path ? path.split(".") : [];
+    const inVariable = segments.length === 2 && segments[0] === "variables";
+
+    if (
+      path === "pipeline" &&
+      old.mode !== undefined &&
+      desired.mode !== undefined &&
+      old.mode !== desired.mode
+    ) {
+      return agentPatch({ pipeline: old }, { pipeline: desired }).pipeline
+        ? /** @type {Record<string, unknown>} */ (agentPatch({ pipeline: old }, { pipeline: desired }).pipeline)
+        : {};
+    }
+
+    if (stage && old.vendor !== undefined && desired.vendor !== undefined && old.vendor !== desired.vendor) {
+      const stagePatch = agentPatch({ [path]: old }, { [path]: desired })[path];
+      if (isRecord(stagePatch)) {
+        if (path === "pipeline.tts") delete stagePatch.model;
+        if (isRecord(stagePatch.credential) && stagePatch.credential.mode === "managed") {
+          stagePatch.credential = { mode: "managed" };
+        }
+        return stagePatch;
+      }
+    }
+
+    /** @type {Record<string, unknown>} */
+    const patch = {};
+    for (const [key, rawNext] of Object.entries(desired)) {
+      if (path === "pipeline.tts" && key === "model") continue;
+      const nextVal =
+        stage && key === "credential" && isRecord(rawNext) && rawNext.mode === "managed"
+          ? { mode: "managed" }
+          : rawNext;
+      const childPath = path ? `${path}.${key}` : key;
+      if (!(key in old)) {
+        patch[key] = nextVal;
+      } else if (deepEqual(old[key], nextVal)) {
+        continue;
+      } else if (isRecord(old[key]) && isRecord(nextVal) && !(stage && key === "credential")) {
+        const nested = diff(old[key], nextVal, childPath);
+        if (Object.keys(nested).length > 0) patch[key] = nested;
+      } else {
+        patch[key] = nextVal;
+      }
+    }
+
+    for (const [key, oldVal] of Object.entries(old)) {
+      if (stage && key === "credential") continue;
+      if (path === "pipeline.tts" && key === "model") continue;
+      if (path === "" && key === "pipeline") continue;
+      if (!(key in desired)) {
+        if (oldVal === null || oldVal === undefined) continue;
+        patch[key] = inVariable && VARIABLE_BOOLEAN_FIELDS.has(key) ? false : null;
+      }
+    }
+
+    return patch;
+  };
+
+  const sanitizedNext =
+    !isRecord(next.pipeline) || Object.keys(next.pipeline).length === 0
+      ? Object.fromEntries(Object.entries(next).filter(([key]) => key !== "pipeline"))
+      : next;
+  const result = diff(isRecord(baseline) ? baseline : {}, sanitizedNext, "");
+  if ("pipeline" in result && (!isRecord(result.pipeline) || Object.keys(result.pipeline).length === 0)) {
+    delete result.pipeline;
+  }
+  return result;
+}
+
 // A campaign contact is an E.164 number or a SIP username/extension (1–30 characters).
 const SIP_CONTACT = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 export const CAMPAIGN_CONTACT_MAX_LENGTH = 30;

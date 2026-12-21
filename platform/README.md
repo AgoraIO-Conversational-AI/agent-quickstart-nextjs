@@ -5,9 +5,9 @@ Run the commands below from `platform/`. For the browser voice agent, see the [R
 A standalone Next.js application for managing Agora Conversational AI v3
 (preview) resources and testing outbound voice agents. The server uses the
 [`agora-agents`](https://www.npmjs.com/package/agora-agents) SDK
-`53ba4ec` (Clause GA contract) low-level v3 client.
+`134da96` (Clause GA contract) low-level v3 client.
 
-> **Pre-release:** `agora-agents@53ba4ec` is a pinned source revision of the Clause GA SDK.
+> **Pre-release:** `agora-agents@134da96` is a pinned source revision of the Clause GA SDK.
 
 The application uses Next.js 16 App Router, React 19, TypeScript, and Tailwind
 CSS. Client components provide the Studio workflow, while Node.js route
@@ -284,10 +284,10 @@ browser never handles ETags (last write wins).
 | `POST` | `/api/v3/sessions/{id}/interrupt` | Interrupt the agent without ending the session (no body) |
 | `POST` | `/api/call` | Place a one-off outbound test call (v3 session) |
 
-The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
+The browser calls the local `/api/v3/sessions/{id}/stop` route from the call panel's **End call** button. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
 Speak, inject, and interrupt map to `:speak`, `:inject`, and bodyless
 `:interrupt` and return a `SessionActionReceipt`. The live call panel offers
-Speak and Interrupt while the session is `running`.
+Speak, Interrupt, and End call while the session is active.
 
 Unknown API mutations return JSON `404` responses. Unknown API GET requests
 return JSON `405` responses.

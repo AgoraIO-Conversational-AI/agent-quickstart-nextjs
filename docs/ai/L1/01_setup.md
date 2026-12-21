@@ -8,7 +8,7 @@
 - `pnpm` package manager.
 - Agora CLI (`agora`) for project binding and environment bootstrap.
 - Agora project with Conversational AI enabled.
-- `agora-agents` is pinned to the Clause GA v3 SDK source revision `53ba4ec` in `package.json`.
+- `agora-agents` is pinned to the Clause GA v3 SDK source revision `134da96` in `package.json`.
 - The v3 session API is a US-only preview; both agent routes use `Area.US`.
 
 Install the Agora CLI from the root `README.md` instructions. On Windows, use the PowerShell installer first; if it fails, run the shell installer from Git Bash and then verify with `agora --help`.

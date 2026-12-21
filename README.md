@@ -121,7 +121,7 @@ the quickstart UI does not wire them.
 
 ### SDK version and v3 preview
 
-- This branch pins the Clause GA v3 SDK source revision of the server SDK, `agora-agents@53ba4ec`, which includes `generateClientToken`.
+- This branch pins the Clause GA v3 SDK source revision of the server SDK, `agora-agents@134da96`, which includes `generateClientToken`.
 - RTC channel names are limited to 64 UTF-8 bytes; `/api/invite-agent` returns `400` for longer names without calling Agora.
 - By default, agents start as ephemeral v3 sessions (`agent.createSession`). The v3 session API is a preview and is **US-only**, so both API routes use `Area.US`.
 - On v3 sessions RTM is the only data channel and is always on. Transcripts and agent state arrive over RTM; agent metrics and error events are not delivered in this preview.

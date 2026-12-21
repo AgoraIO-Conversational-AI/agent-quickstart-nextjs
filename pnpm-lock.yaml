@@ -24,8 +24,8 @@ importers:
         specifier: 1.1.0
         version: 1.1.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(agora-agent-client-toolkit-react@1.2.0(agora-agent-client-toolkit@2.10.0(agora-rtc-sdk-ng@4.24.3)(agora-rtm@2.2.3(agora-rtc-sdk-ng@4.24.3)))(agora-rtc-react@2.5.1(react@19.2.4))(react@19.2.4))(agora-agent-client-toolkit@2.10.0(agora-rtc-sdk-ng@4.24.3)(agora-rtm@2.2.3(agora-rtc-sdk-ng@4.24.3)))(agora-rtc-react@2.5.1(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       agora-agents:
-        specifier: github:AgoraIO/agora-agents-ts#53ba4ecd7892491a9a3d977ed166344388755773
-        version: https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/53ba4ecd7892491a9a3d977ed166344388755773
+        specifier: github:AgoraIO/agora-agents-ts#134da969d121d8de48f07ae08defb2bceb3d6f1e
+        version: https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/134da969d121d8de48f07ae08defb2bceb3d6f1e
       agora-rtc-react:
         specifier: ^2.5.1
         version: 2.5.1(react@19.2.4)
@@ -1288,8 +1288,8 @@ packages:
       agora-rtm-sdk:
         optional: true
 
-  agora-agents@https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/53ba4ecd7892491a9a3d977ed166344388755773:
-    resolution: {tarball: https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/53ba4ecd7892491a9a3d977ed166344388755773}
+  agora-agents@https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/134da969d121d8de48f07ae08defb2bceb3d6f1e:
+    resolution: {tarball: https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/134da969d121d8de48f07ae08defb2bceb3d6f1e}
     version: 3.0.0-alpha.4
     engines: {node: '>=18.0.0'}
 
@@ -3967,7 +3967,7 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  agora-agents@https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/53ba4ecd7892491a9a3d977ed166344388755773:
+  agora-agents@https://codeload.github.com/AgoraIO/agora-agents-ts/tar.gz/134da969d121d8de48f07ae08defb2bceb3d6f1e:
     dependencies:
       agora-token: 2.0.7
 

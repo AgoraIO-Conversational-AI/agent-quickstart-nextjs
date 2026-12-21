@@ -7,6 +7,7 @@ import { isValidPhoneNumber } from "libphonenumber-js";
 import {
   agentPatch,
   campaignContactsFromText,
+  diffAgentPatch,
   isCampaignContact,
 } from "../src/lib/agent-config.mjs";
 
@@ -107,6 +108,47 @@ test("cascaded edits still null removed turn-detection members", () => {
   };
   const patch = agentPatch(previous, { pipeline: cascaded() });
   assert.equal(patch.pipeline.turn_detection.speech_threshold, null);
+});
+
+test("diffAgentPatch sends only agent_name on rename and preserves unmanaged tools, mcp_servers, and VAD", () => {
+  const baseline = {
+    agent_name: "Support",
+    instructions: "Be concise.",
+    greeting: { mode: "text", text: "Hello" },
+    variables: { outcome: { type: "str", extract: true, description: "Outcome" } },
+    pipeline: {
+      mode: "cascaded",
+      asr: { vendor: "ares", language: "en-US", credential: { mode: "managed" } },
+      llm: { vendor: "openai", model: "gpt-4o-mini", max_history: 10, credential: { mode: "managed" } },
+      tts: { vendor: "minimax", params: { voice_setting: { voice_id: "v", speed: 1 } }, credential: { mode: "managed" } },
+    },
+  };
+  const renamePatch = diffAgentPatch(baseline, {
+    ...baseline,
+    agent_name: "Billing Support",
+  });
+  assert.deepEqual(renamePatch, { agent_name: "Billing Support" });
+
+  // Editing only LLM model emits only pipeline.llm.model (no tools: null, mcp_servers: null, or turn_detection reset).
+  const modelPatch = diffAgentPatch(baseline, {
+    ...baseline,
+    pipeline: {
+      ...baseline.pipeline,
+      llm: { ...baseline.pipeline.llm, model: "gpt-4.1" },
+    },
+  });
+  assert.deepEqual(modelPatch, { pipeline: { llm: { model: "gpt-4.1" } } });
+
+  // Explicit clears on form-managed fields still send null (or false for variable booleans).
+  const clearPatch = diffAgentPatch(baseline, {
+    ...baseline,
+    greeting: null,
+    variables: { outcome: { type: "str", description: "Outcome" } },
+  });
+  assert.deepEqual(clearPatch, {
+    greeting: null,
+    variables: { outcome: { extract: false } },
+  });
 });
 
 test("campaign contacts accept E.164 numbers and SIP usernames", () => {

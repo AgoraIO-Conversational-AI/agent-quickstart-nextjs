@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Hand, Loader2, Megaphone, PhoneCall, Sparkles } from "lucide-react";
+import { Hand, Loader2, Megaphone, PhoneCall, PhoneOff, Sparkles } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -81,7 +81,7 @@ export function StudioCallPanel({
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [speakText, setSpeakText] = useState("");
-  const [action, setAction] = useState<"speak" | "interrupt" | null>(null);
+  const [action, setAction] = useState<"speak" | "interrupt" | "stop" | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -121,22 +121,31 @@ export function StudioCallPanel({
 
   const final = sessionIsFinal(detail?.status);
   const running = detail?.status === "running";
+  const stopping = detail?.status === "stopping";
+  const canStop = Boolean(detail) && !final && !stopping;
   const speakBytes = utf8ByteLength(speakText);
 
   // Live session actions. A receipt confirms dispatch, not that the line was heard.
   async function runAction(
-    name: "speak" | "interrupt",
+    name: "speak" | "interrupt" | "stop",
     body?: Record<string, unknown>,
   ) {
     setAction(name);
     setActionMessage(null);
     try {
-      await v3Fetch<SessionActionReceipt>(
+      const response = await v3Fetch<SessionActionReceipt | SessionDetail>(
         `sessions/${encodeURIComponent(agentSessionId)}/${name}`,
         { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) },
       );
-      setActionMessage(name === "speak" ? "Line sent to the agent." : "Agent interrupted.");
-      if (name === "speak") setSpeakText("");
+      if (name === "stop") {
+        if (response && typeof response === "object" && "status" in response) {
+          setDetail((current) => ({ ...(current ?? {}), ...(response as SessionDetail) }));
+        }
+        setActionMessage("Stopping call...");
+      } else {
+        setActionMessage(name === "speak" ? "Line sent to the agent." : "Agent interrupted.");
+        if (name === "speak") setSpeakText("");
+      }
     } catch (actionError) {
       setActionMessage(
         actionError instanceof Error ? actionError.message : `Could not ${name}.`,
@@ -164,9 +173,22 @@ export function StudioCallPanel({
               {detail?.agent_name || "Saved agent"} to {calleeE164}
             </CardDescription>
           </div>
-          <Badge variant={final ? "muted" : "success"} className="capitalize">
-            {detail?.status || "starting"}
-          </Badge>
+          <div className="flex items-center gap-2">
+            {canStop && (
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                disabled={action !== null}
+                onClick={() => void runAction("stop")}
+              >
+                {action === "stop" ? <Loader2 className="animate-spin" /> : <PhoneOff />} End call
+              </Button>
+            )}
+            <Badge variant={final ? "muted" : "success"} className="capitalize">
+              {detail?.status || "starting"}
+            </Badge>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4 pt-4">
