@@ -8,6 +8,7 @@ import {
   listQuery,
   resolveV3Operation,
   V3_BODY_OPERATIONS,
+  V3RouteError,
   validateV3Body,
 } from "@/lib/v3-contract.mjs";
 
@@ -37,6 +38,8 @@ async function handle(req: Request, context: RouteContext) {
         operation.op,
         await req.json().catch(() => null),
       );
+    } else if (operation.op === "interrupt" && (await req.text()).trim()) {
+      throw new V3RouteError(400, "Interrupt takes no request body.");
     }
   } catch (error) {
     return v3ErrorJson(error);
