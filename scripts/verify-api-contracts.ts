@@ -447,6 +447,48 @@ async function verifyStopConversationAlreadyStopped() {
   );
 }
 
+async function verifyStopConversationFailure() {
+  const { POST: stopConversation } =
+    await import('../app/api/stop-conversation/route');
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  try {
+    for (const [status, reason] of [
+      [500, 'InternalError'],
+      [404, 'ProjectNotFound'],
+      [409, 'IdempotencyKeyConflict'],
+    ] as const) {
+      await withMockedSessionStop(
+        async () => {
+          throw new V3Error(
+            status,
+            { reason, detail: 'stop failed' },
+            { headers: new Headers() } as unknown as ConstructorParameters<
+              typeof V3Error
+            >[2],
+          );
+        },
+        async () => {
+          const response = await stopConversation(
+            stopRequest('mock-session-id'),
+          );
+          const body = await getJson(response);
+
+          assert(
+            response.status === 500 &&
+              typeof body.error === 'string' &&
+              body.error.length > 0 &&
+              body.success === undefined,
+            `POST /api/stop-conversation should report a ${status} ${reason} stop failure`,
+          );
+        },
+      );
+    }
+  } finally {
+    console.error = originalConsoleError;
+  }
+}
+
 async function main() {
   await verifyGenerateAgoraTokenRoute();
   await verifyGenerateAgoraTokenReplacesZeroUid();
@@ -458,6 +500,7 @@ async function main() {
   await verifyStopConversationValidation();
   await verifyStopConversationSuccess();
   await verifyStopConversationAlreadyStopped();
+  await verifyStopConversationFailure();
 
   console.log('API contract checks passed');
 }

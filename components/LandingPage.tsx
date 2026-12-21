@@ -187,11 +187,18 @@ export default function LandingPage() {
           body: JSON.stringify({ agent_id: agoraData.agentId }),
         });
         if (!response.ok) {
-          console.error('Failed to stop agent:', await response.text());
+          const body = await response.json().catch(() => null);
+          throw new Error(body?.error ?? `HTTP ${response.status}`);
         }
         // else console.log('Agent stopped successfully');
       } catch (error) {
         console.error('Error stopping agent:', error);
+        // The call view closes either way, so report the failure on the pre-call card.
+        setError(
+          `Could not stop the agent: ${
+            error instanceof Error ? error.message : 'unknown error'
+          }. It may keep running until its idle timeout.`,
+        );
       }
     }
 

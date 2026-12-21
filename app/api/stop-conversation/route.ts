@@ -5,14 +5,13 @@ import { StopConversationRequest } from '@/types/conversation';
 
 function isSessionAlreadyStoppingOrStopped(error: unknown): boolean {
   if (!(error instanceof V3Error)) return false;
-  // 404 TaskNotFound: the session is gone.
-  if (error.statusCode === 404) return true;
+  // 404 TaskNotFound: the session is gone. Any other 404 (for example an unknown project) is a real failure.
+  if (error.statusCode === 404) return !error.reason || error.reason === 'TaskNotFound';
   // 409 TaskNotRunning / TaskConflict: the session already stopped or is stopping.
-  const reason =
-    error.body && typeof error.body === 'object' && 'reason' in error.body
-      ? (error.body as { reason?: unknown }).reason
-      : undefined;
-  return error.statusCode === 409 && (reason === 'TaskNotRunning' || reason === 'TaskConflict');
+  return (
+    error.statusCode === 409 &&
+    (error.reason === 'TaskNotRunning' || error.reason === 'TaskConflict')
+  );
 }
 
 export async function POST(request: Request) {
