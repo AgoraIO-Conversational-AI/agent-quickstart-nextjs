@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
+import { isValidPhoneNumber } from "libphonenumber-js";
+
 import {
   agentUpdatePatch,
+  campaignContactsFromText,
   credentialFieldName,
   diffAgentPatch,
+  isCampaignContact,
   llmVendorFromSaved,
   withoutEndpoints,
 } from "../src/lib/agent-config.mjs";
@@ -210,4 +214,29 @@ test("a realtime agent switches to cascaded only when its pipeline is edited", (
   assert.deepEqual(update(saved, form(), next), { pipeline: { ...next.pipeline, ...speechDefaults } });
   const silent = { ...saved, pipeline: { ...saved.pipeline, silence_config: { enabled: false } } };
   assert.equal("silence_config" in update(silent, form(), next).pipeline, false);
+});
+
+test("campaign contacts accept E.164 numbers and SIP usernames", () => {
+  const valid = (value) => isCampaignContact(value, isValidPhoneNumber);
+  for (const contact of ["+12025550123", "10086", "ext-1234", "alice.smith", "a".repeat(30)]) {
+    assert.ok(valid(contact), contact);
+  }
+  for (const contact of ["", "+1", "+12", "-1234", "bad contact", "a".repeat(31), "sip:alice@example.com"]) {
+    assert.equal(valid(contact), false, contact);
+  }
+
+  assert.deepEqual(campaignContactsFromText("+12025550123\n10086\nAlice,ext-1234\n+14155550100,Bob", isValidPhoneNumber), [
+    { phone: "+12025550123" },
+    { phone: "10086" },
+    { phone: "ext-1234", values: { contact_name: "Alice" } },
+    { phone: "+14155550100" },
+  ]);
+  assert.deepEqual(
+    campaignContactsFromText("phone_number,first_name\n10086,Ann\n+12025550123,", isValidPhoneNumber),
+    [{ phone: "10086", values: { first_name: "Ann" } }, { phone: "+12025550123" }],
+  );
+  // Spreadsheet exports can start with a byte order mark.
+  assert.deepEqual(campaignContactsFromText("\uFEFFphone_number\n10086", isValidPhoneNumber), [{ phone: "10086" }]);
+  assert.throws(() => campaignContactsFromText("phone_number\n+1", isValidPhoneNumber), /CSV row 2/);
+  assert.throws(() => campaignContactsFromText("not a number", isValidPhoneNumber), /Recipient row 1/);
 });

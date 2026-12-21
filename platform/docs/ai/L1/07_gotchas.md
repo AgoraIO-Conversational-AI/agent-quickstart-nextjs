@@ -13,6 +13,7 @@
 - Changing a stage's vendor clears the old provider's params, endpoint, headers and credential field. Changing to Agora managed clears a saved custom endpoint, because v3 accepts one only with your own key.
 - The form edits cascaded pipelines only. A realtime agent shows a warning, and editing its ASR, LLM or TTS settings switches it to cascaded. Renaming it does not.
 - BYOK credential field names are vendor-specific. `credentialFieldName` in `src/lib/agent-config.mjs` maps them; most are `api_key`. The form offers one secret per stage, so providers that need two fields (Amazon ASR and TTS) cannot use your own key here.
+- Campaign contacts can be E.164 numbers or SIP usernames (1 to 30 characters). One-off test calls need an E.164 number.
 - Hume AI TTS (`humeai`) is retired and v3 rejects it. An agent that still uses it loads, but the user must pick another TTS vendor before saving.
 - Session `analysis` is filled in after the call ends and may be omitted; its absence is not an error. v3 has no recording API, and it returns conversation history only while a session runs. This demo shows neither.
 - Poll by the returned `agent_session_id`. Missing analysis ends polling after a terminal status.

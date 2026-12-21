@@ -215,3 +215,115 @@ export function agentUpdatePatch({ saved, baseline, next, speechDefaults }) {
   }
   return { ...patch, pipeline };
 }
+
+// A campaign contact is an E.164 number or a SIP username/extension (1–30 characters).
+const SIP_CONTACT = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+const CAMPAIGN_CONTACT_MAX_LENGTH = 30;
+
+/**
+ * @param {string} value
+ * @param {(value: string) => boolean} isValidPhoneNumber
+ */
+export function isCampaignContact(value, isValidPhoneNumber) {
+  if (!value || value.length > CAMPAIGN_CONTACT_MAX_LENGTH) return false;
+  if (value.startsWith("+")) return isValidPhoneNumber(value);
+  return SIP_CONTACT.test(value);
+}
+
+/** @param {string} value @returns {string[][]} */
+export function parseCsvRows(value) {
+  /** @type {string[][]} */
+  const rows = [];
+  /** @type {string[]} */
+  let row = [];
+  let field = "";
+  let quoted = false;
+
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+    if (character === '"') {
+      if (quoted && value[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (character === "," && !quoted) {
+      row.push(field.trim());
+      field = "";
+    } else if ((character === "\n" || character === "\r") && !quoted) {
+      if (character === "\r" && value[index + 1] === "\n") index += 1;
+      row.push(field.trim());
+      if (row.some(Boolean)) rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += character;
+    }
+  }
+
+  row.push(field.trim());
+  if (row.some(Boolean)) rows.push(row);
+  return rows;
+}
+
+/**
+ * Parse pasted or uploaded recipients into campaign contacts. Accepts a CSV with a
+ * `phone_number` column (other columns become contact values), or one recipient
+ * per line as `number` or `name,number`. Recipients are E.164 numbers or SIP
+ * usernames/extensions.
+ *
+ * @param {string} value
+ * @param {(value: string) => boolean} isValidPhoneNumber
+ * @returns {Array<{phone: string, values?: Record<string, string>}>}
+ */
+export function campaignContactsFromText(value, isValidPhoneNumber) {
+  const rows = parseCsvRows(value);
+  if (rows.length === 0) return [];
+  const valid = (/** @type {string} */ phone) => isCampaignContact(phone, isValidPhoneNumber);
+
+  const headers = rows[0].map((header) => header.replace(/^\uFEFF/, "").trim());
+  const normalizedHeaders = headers.map((header) => header.toLowerCase());
+  const phoneIndex = normalizedHeaders.indexOf("phone_number");
+
+  if (phoneIndex >= 0) {
+    return rows.slice(1).map((values, index) => {
+      const phone = values[phoneIndex]?.trim() || "";
+      if (!valid(phone)) {
+        throw new Error(`CSV row ${index + 2} has an invalid phone_number.`);
+      }
+      // Extra columns become per-contact values for the agent's declared variables.
+      const contactValues = Object.fromEntries(
+        headers.flatMap((header, columnIndex) => {
+          const cell = values[columnIndex]?.trim();
+          return header && cell && columnIndex !== phoneIndex
+            ? [[normalizedHeaders[columnIndex], cell]]
+            : [];
+        }),
+      );
+      return Object.keys(contactValues).length > 0
+        ? { phone, values: contactValues }
+        : { phone };
+    });
+  }
+
+  return rows.map((values, index) => {
+    const first = values[0]?.trim() || "";
+    const second = values[1]?.trim() || "";
+    // Prefer an E.164 number in either column, then `name,extension`.
+    const phone =
+      second.startsWith("+") && valid(second)
+        ? second
+        : first.startsWith("+") && valid(first)
+          ? first
+          : second && valid(second)
+            ? second
+            : first;
+    if (!valid(phone)) {
+      throw new Error(`Recipient row ${index + 1} has an invalid phone number or SIP username.`);
+    }
+    return phone === second && first
+      ? { phone, values: { contact_name: first } }
+      : { phone };
+  });
+}
