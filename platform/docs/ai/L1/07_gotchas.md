@@ -7,7 +7,7 @@
 - Agent detail may omit the documented `state`. The demo treats agents returned by the Studio list API as live resources.
 - The demo does not request version history or use the versions-list response to determine whether an agent can serve traffic.
 - The internal design describes `/draft` routes, but the deployed API returns `404` for them. This demo creates and updates complete live agent configurations through the public agent routes.
-- Duplicating is a create operation, not an update: fetch detail, clear the agent ID, then reuse the create form and POST path.
+- Duplicating is a create operation, not an update: fetch detail, clear the agent ID, then reuse the create form and POST path. A realtime pipeline needs its provider key, which cannot be read back, so its copy starts as a cascaded agent and the form warns about it.
 - Agent deletion is irreversible and removes immutable version history. Re-read campaigns immediately before deletion and block while any `scheduled` or `running` campaign references the agent.
 - v3 agent PATCH is a JSON merge patch: send `null` to clear a field, and never null a `credential` object you did not change, because its secret values cannot be read back. `agentUpdatePatch` in `src/lib/agent-config.mjs` sends only what changed in the form, so settings the form does not show (tools, MCP servers, turn detection) keep their saved values. It never sends the read-only `pipeline.tts.model` or a null `pipeline`.
 - Changing a stage's vendor clears the old provider's params, endpoint and headers. Changing to Agora managed clears a saved custom endpoint and the MiniMax `group_id`, because v3 accepts them only with your own key.

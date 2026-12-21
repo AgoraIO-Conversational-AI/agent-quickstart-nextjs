@@ -380,6 +380,8 @@ export function AgentStudioPanel({
   const [createdCampaign, setCreatedCampaign] =
     useState<CampaignConfirmation | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
+  // Changing the stage clears the notice; this one is shown on the next stage instead.
+  const nextStageNoticeRef = useRef<Notice>(null);
   const [noticeCollapsed, setNoticeCollapsed] = useState(false);
   const [secretDialog, setSecretDialog] = useState<{
     kind?: ProviderKind;
@@ -691,7 +693,8 @@ export function AgentStudioPanel({
   );
 
   useEffect(() => {
-    setNotice(null);
+    setNotice(nextStageNoticeRef.current);
+    nextStageNoticeRef.current = null;
   }, [stage]);
 
   useEffect(() => {
@@ -1349,6 +1352,13 @@ export function AgentStudioPanel({
       onAgentChange("");
       setAgentFormDirty(false);
       setCreatingAgent(true);
+      if (detail.pipeline?.mode === "realtime") {
+        nextStageNoticeRef.current = {
+          kind: "warning",
+          message:
+            "This agent uses a realtime (speech-to-speech) pipeline, which cannot be copied because its provider key cannot be read back. This copy is a cascaded agent with default ASR, LLM and TTS settings.",
+        };
+      }
       onStageChange("agent");
       window.setTimeout(() => {
         document
