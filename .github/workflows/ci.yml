@@ -128,30 +128,46 @@ jobs:
           done
           echo "OK: base $BASE expects Agents SDK $expected and the code uses $found."
 
-      # Posts the failure as one PR comment and updates it on later pushes
-      # (marked resolved once the check passes). It never closes or retargets
-      # the PR. Fork PRs get a read-only token, so this step may not post.
+      # Posts the failure as a PR comment (updated on later failing pushes).
+      # When a later run passes, posts a follow-up and marks the failure
+      # comment as resolved (collapsed, kept in history). It never closes or
+      # retargets the PR. Fork PRs get a read-only token, so this may not post.
       - name: Comment on the PR
         if: always() && steps.check.outcome != 'skipped'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.base_ref }}
           OUTCOME: ${{ steps.check.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          case "$BASE" in v2|v3|main) ;; *) exit 0 ;; esac
           marker='<!-- sdk-version-check -->'
-          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | tail -n1)
+          # Failure comments from this check that are not resolved yet: "<node id> <database id>".
+          open=$(gh api graphql -F n="$PR" -f o="${GITHUB_REPOSITORY%/*}" -f r="${GITHUB_REPOSITORY#*/}" -f query='
+            query($o: String!, $r: String!, $n: Int!) {
+              repository(owner: $o, name: $r) { pullRequest(number: $n) { comments(last: 100) {
+                nodes { id databaseId isMinimized body author { login } } } } }
+            }' --jq ".data.repository.pullRequest.comments.nodes[]
+              | select(.author.login == \"github-actions\" and (.isMinimized | not) and (.body | startswith(\"$marker\")))
+              | \"\(.id) \(.databaseId)\"")
           if [ "$OUTCOME" = failure ]; then
             [ -s "$RUNNER_TEMP/sdk-version.md" ] || exit 0
             body=$(printf '%s\n%s\n\nDetails: %s\n' "$marker" "$(cat "$RUNNER_TEMP/sdk-version.md")" "$RUN_URL")
-          else
-            [ -n "$id" ] || exit 0
-            body=$(printf '%s\nResolved: the Agents SDK version now matches the base branch.\n' "$marker")
-          fi
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
-          else
+            last=$(printf '%s\n' "$open" | tail -n1 | cut -d' ' -f2)
+            if [ -n "$last" ]; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$last" -f body="$body" > /dev/null
+            else
+              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
+            fi
+          elif [ -n "$open" ]; then
+            body=$(printf '<!-- sdk-version-check:resolved -->\nThe SDK version now matches the `%s` base branch. Thanks!\n' "$BASE")
             gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
+            printf '%s\n' "$open" | while read -r node _; do
+              gh api graphql -f id="$node" -f query='
+                mutation($id: ID!) {
+                  minimizeComment(input: {subjectId: $id, classifier: RESOLVED}) { minimizedComment { isMinimized } }
+                }' > /dev/null
+            done
           fi
