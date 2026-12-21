@@ -37,7 +37,7 @@ import { Label } from "@/components/ui/label";
 import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
-import { credentialFieldName } from "@/lib/agent-config.mjs";
+import { credentialFieldName, llmVendorFromSaved } from "@/lib/agent-config.mjs";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -293,7 +293,7 @@ const LLM_VENDORS = alphabetizeProviders([
   { value: "custom", label: "Custom · OpenAI compatible" },
   { value: "dify", label: "Dify" },
   { value: "gemini", label: "Google Gemini" },
-  { value: "google", label: "Google Vertex AI" },
+  { value: "vertexai", label: "Google Vertex AI" },
   { value: "groq", label: "Groq" },
   { value: "openai", label: "OpenAI" },
   { value: "xai", label: "xAI · Grok" },
@@ -302,7 +302,7 @@ const LLM_VENDORS = alphabetizeProviders([
 const LLM_STYLES: Record<string, string> = {
   azure: "openai",
   gemini: "gemini",
-  google: "gemini",
+  vertexai: "gemini",
   anthropic: "anthropic",
   amazon: "bedrock",
   dify: "dify",
@@ -727,7 +727,7 @@ export function AgentStudioPanel({
       setAsrCredential(choiceFromCredential(asr.credential));
 
       const llm = nestedRecord(pipeline, ["llm"]);
-      const configuredLlmVendor = nestedString(llm, ["vendor"]) || "openai";
+      const configuredLlmVendor = llmVendorFromSaved(nestedString(llm, ["vendor"]) || "openai");
       setLlmVendor(configuredLlmVendor);
       setLlmProviderValues(
         providerValuesFromParams("llm", configuredLlmVendor, llm),

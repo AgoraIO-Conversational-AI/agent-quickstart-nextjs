@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { credentialFieldName } from "../src/lib/agent-config.mjs";
+import { credentialFieldName, llmVendorFromSaved } from "../src/lib/agent-config.mjs";
 
 test("own-key credentials use each provider's field name", () => {
   for (const [stage, vendor, field] of [
@@ -20,4 +20,10 @@ test("own-key credentials use each provider's field name", () => {
   ]) {
     assert.equal(credentialFieldName(stage, vendor), field, `${stage} ${vendor}`);
   }
+});
+
+test("agents saved with the old Vertex AI LLM name load as vertexai", () => {
+  assert.equal(llmVendorFromSaved("google"), "vertexai");
+  assert.equal(llmVendorFromSaved("vertexai"), "vertexai");
+  assert.equal(llmVendorFromSaved("gemini"), "gemini");
 });

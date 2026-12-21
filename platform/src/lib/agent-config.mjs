@@ -21,3 +21,9 @@ const CREDENTIAL_FIELDS = {
 export function credentialFieldName(stage, vendor) {
   return CREDENTIAL_FIELDS[stage][vendor] ?? "api_key";
 }
+
+/** Agents saved before the rename use `google` for the Vertex AI LLM.
+ * @param {string} vendor */
+export function llmVendorFromSaved(vendor) {
+  return vendor === "google" ? "vertexai" : vendor;
+}
