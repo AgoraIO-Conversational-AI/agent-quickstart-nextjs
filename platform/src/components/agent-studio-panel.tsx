@@ -316,7 +316,6 @@ const TTS_VENDORS = alphabetizeProviders([
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "fishaudio", label: "Fish Audio" },
   { value: "google", label: "Google" },
-  { value: "humeai", label: "Hume AI" },
   { value: "microsoft", label: "Microsoft Azure" },
   { value: "minimax", label: "MiniMax" },
   { value: "murf", label: "Murf" },
@@ -950,6 +949,10 @@ export function AgentStudioPanel({
       throw new Error(
         "Choose Agora managed or a stored secret for every provider.",
       );
+    }
+
+    if (ttsVendor === "humeai") {
+      throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
     }
 
     let variables: unknown;
@@ -2056,6 +2059,11 @@ export function AgentStudioPanel({
                             );
                           }}
                         >
+                          {ttsVendor === "humeai" && (
+                            <option value="humeai" disabled>
+                              Hume AI · no longer supported
+                            </option>
+                          )}
                           {TTS_VENDORS.map((option) => (
                             <option key={option.value} value={option.value}>
                               {option.label}
