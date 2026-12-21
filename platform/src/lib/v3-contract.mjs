@@ -18,6 +18,10 @@ export const V3_RESOURCES = new Set([
 ]);
 
 const CAMPAIGN_ACTIONS = new Set(["pause", "resume", "cancel"]);
+// `stop` and `interrupt` take no body; `speak` and `inject` take JSON.
+const SESSION_ACTIONS = new Set(["stop", "speak", "inject", "interrupt"]);
+/** Operations whose request carries a JSON body from the browser. */
+export const V3_BODY_OPERATIONS = new Set(["create", "update", "speak", "inject"]);
 const INT_QUERY_KEYS = new Set(["limit", "started_after", "started_before"]);
 const LIST_QUERY_KEYS = {
   agents: ["limit", "cursor", "order"],
@@ -75,6 +79,10 @@ export const V3_BODY_FIELDS = {
     ],
     update: ["lifecycle", "pacing", "schedule", "transport"],
   },
+  sessions: {
+    speak: ["text", "if_busy", "interruption"],
+    inject: ["messages", "if_busy", "interruption"],
+  },
 };
 
 /** Require a JSON object whose keys are all documented for this write. */
@@ -117,8 +125,8 @@ export function resolveV3Operation(method, parts) {
     if (resource === "campaigns" && CAMPAIGN_ACTIONS.has(action)) {
       return { resource, id, op: action };
     }
-    if (resource === "sessions" && action === "stop") {
-      return { resource, id, op: "stop" };
+    if (resource === "sessions" && SESSION_ACTIONS.has(action)) {
+      return { resource, id, op: action };
     }
     throw unknownEndpoint();
   }
@@ -189,10 +197,7 @@ export async function executeV3Operation(v3, operation, body, query = {}, option
   const { resource, id, op } = operation;
   const api = v3[resource];
   const ref = id === undefined ? {} : { [idKey(resource)]: id };
-  const input =
-    op === "create" || op === "update"
-      ? validateV3Body(resource, op, body)
-      : {};
+  const input = V3_BODY_OPERATIONS.has(op) ? validateV3Body(resource, op, body) : {};
 
   switch (op) {
     case "list":
@@ -215,8 +220,10 @@ export async function executeV3Operation(v3, operation, body, query = {}, option
         return api.delete({ ...ref, ifMatch: await currentETag(api, ref) });
       }
       return api.delete(ref);
-    case "stop":
-      return api.stop(ref);
+    case "speak":
+    case "inject":
+      // The SDK checks the values, for example the 512-byte limit on speak text.
+      return api[op]({ ...input, ...ref });
     default:
       return api[op](ref);
   }

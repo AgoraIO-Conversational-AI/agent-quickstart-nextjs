@@ -103,4 +103,12 @@ export function formatTimestamp(value?: number | null): string {
   });
 }
 
-export { failureText, sessionCanStop, sessionIsFinal, sessionMatchesAgent } from "./session-state.mjs";
+export {
+  canSpeak,
+  failureText,
+  sessionCanStop,
+  sessionIsFinal,
+  sessionMatchesAgent,
+  SPEAK_MAX_BYTES,
+  utf8ByteLength,
+} from "./session-state.mjs";

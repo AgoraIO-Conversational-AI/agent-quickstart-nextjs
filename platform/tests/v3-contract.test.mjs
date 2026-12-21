@@ -39,6 +39,9 @@ test("route table maps methods to v3 operations", () => {
   assert.deepEqual(resolveV3Operation("POST", ["campaigns", "c1", "pause"]), { resource: "campaigns", id: "c1", op: "pause" });
   assert.deepEqual(resolveV3Operation("POST", ["sessions", "s1", "stop"]), { resource: "sessions", id: "s1", op: "stop" });
   assert.deepEqual(resolveV3Operation("GET", ["sessions", "s1"]), { resource: "sessions", id: "s1", op: "get" });
+  for (const action of ["speak", "inject", "interrupt"]) {
+    assert.deepEqual(resolveV3Operation("POST", ["sessions", "s1", action]), { resource: "sessions", id: "s1", op: action });
+  }
 });
 
 test("route table rejects unsupported resources and methods", () => {
@@ -57,6 +60,9 @@ test("route table rejects unsupported resources and methods", () => {
   assert.equal(status("PATCH", ["sessions", "s1"]), 405);
   assert.equal(status("DELETE", ["sessions", "s1"]), 405);
   assert.equal(status("GET", ["sessions", "s1", "stop"]), 405);
+  assert.equal(status("GET", ["sessions", "s1", "speak"]), 405);
+  assert.equal(status("POST", ["sessions", "s1", "think"]), 404);
+  assert.equal(status("POST", ["agents", "a1", "speak"]), 404);
   assert.equal(status("POST", ["agents", "a1", "pause"]), 404);
   assert.throws(() => resolveV3Operation("POST", ["agents", "a1", "pause"]), /Unknown API endpoint/);
   assert.throws(() => resolveV3Operation("GET", ["agents", "a1", "x", "y"]), /Unknown API endpoint/);
@@ -323,4 +329,51 @@ test("the call panel offers End session only while it can work, and explains fai
   assert.equal(failureText({ code: "runtime_error", provider: "openai", message: "Bad key" }), "runtime_error (openai): Bad key");
   assert.equal(failureText({ code: "runtime_error", message: "Failed" }), "runtime_error: Failed");
   assert.equal(failureText(null), "");
+});
+
+test("speak, inject and interrupt reach the session with valid bodies only", async () => {
+  const receipt = { agent_session_id: "runtime", channel: "ch", start_ts: 1 };
+  const { client, requests } = await mockClient(() => Response.json(receipt));
+  const run = (action, body) =>
+    executeV3Operation(client, resolveV3Operation("POST", ["sessions", "runtime", action]), body);
+  const base = "https://agents.api.agora.io/v1/projects/project/sessions/runtime";
+  const speak = { text: "é".repeat(256), if_busy: "queue" }; // exactly 512 bytes
+  const inject = { messages: [{ role: "user", content: "Summarize" }], if_busy: { listening: "merge" } };
+  assert.deepEqual(await run("speak", speak), receipt);
+  assert.deepEqual(await run("inject", inject), receipt);
+  assert.deepEqual(await run("interrupt", { ignored: true }), receipt);
+  assert.deepEqual(requests.map((r) => [r.method, r.url]), [
+    ["POST", `${base}:speak`],
+    ["POST", `${base}:inject`],
+    ["POST", `${base}:interrupt`],
+  ]);
+  assert.deepEqual(await requests[0].json(), speak);
+  assert.deepEqual(await requests[1].json(), inject);
+  assert.equal(await requests[2].text(), "");
+
+  requests.length = 0;
+  for (const [action, body] of [
+    ["speak", undefined],
+    ["speak", { text: " " }],
+    ["speak", { text: "é".repeat(257) }],
+    ["speak", { text: "Hi", if_busy: "later" }],
+    // The browser cannot retarget an action at another session or project.
+    ["speak", { text: "Hi", agentSessionId: "other" }],
+    ["speak", { text: "Hi", appid: "other" }],
+    ["inject", { messages: [] }],
+    ["inject", { messages: [{ role: "system", content: "Hi" }] }],
+    ["inject", { text: "Hi" }],
+  ]) {
+    const error = await run(action, body).then(() => null, (caught) => caught);
+    assert.equal(v3ErrorResponse(error).status, 400, `${action} ${JSON.stringify(body)}`);
+  }
+  assert.equal(requests.length, 0);
+});
+
+test("the speak box counts UTF-8 bytes", async () => {
+  const { canSpeak, utf8ByteLength } = await import("../src/components/session-state.mjs");
+  assert.equal(utf8ByteLength("é"), 2);
+  assert.ok(canSpeak("é".repeat(256)));
+  assert.equal(canSpeak("é".repeat(257)), false);
+  assert.equal(canSpeak("  "), false);
 });

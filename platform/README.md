@@ -275,9 +275,18 @@ browser never handles ETags (last write wins).
 | `GET`, `PATCH`, `DELETE` | `/api/v3/{resource}/{id}` | Get, update, or delete one resource (sessions: GET only) |
 | `POST` | `/api/v3/campaigns/{id}/{pause\|resume\|cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a running session |
+| `POST` | `/api/v3/sessions/{id}/speak` | Have the agent say `{text, if_busy?, interruption?}` |
+| `POST` | `/api/v3/sessions/{id}/inject` | Send `{messages, if_busy?, interruption?}` as a user message |
+| `POST` | `/api/v3/sessions/{id}/interrupt` | Stop the current reply (no body) |
 | `POST` | `/api/call` | Place a one-off outbound test call (v3 session) |
 
 The call panel's **End session** button calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
+
+While a session runs, the call panel shows **Live controls**. **Speak** has the
+agent say your text word for word, up to 512 UTF-8 bytes, after its current
+reply. It works for cascaded agents only. **Interrupt** stops the current reply
+without ending the session. The app has no form for `inject`; call the route
+from your own code to send a user message.
 
 Unknown API mutations return JSON `404` responses. Unknown API GET requests
 return JSON `405` responses.

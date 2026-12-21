@@ -29,3 +29,16 @@ export function failureText(failure) {
   const provider = failure.provider ? ` (${failure.provider})` : "";
   return `${failure.code}${provider}: ${failure.message}`;
 }
+
+/** The API's limit on the text of one spoken line, in UTF-8 bytes. */
+export const SPEAK_MAX_BYTES = 512;
+
+/** @param {string} text */
+export function utf8ByteLength(text) {
+  return new TextEncoder().encode(text).length;
+}
+
+/** @param {string} text */
+export function canSpeak(text) {
+  return Boolean(text.trim()) && utf8ByteLength(text) <= SPEAK_MAX_BYTES;
+}

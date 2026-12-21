@@ -7,6 +7,7 @@ import {
   idempotencyKeyFor,
   listQuery,
   resolveV3Operation,
+  V3_BODY_OPERATIONS,
   validateV3Body,
 } from "@/lib/v3-contract.mjs";
 
@@ -30,7 +31,7 @@ async function handle(req: Request, context: RouteContext) {
     if (operation.op === "list") {
       query = listQuery(operation.resource, new URL(req.url).searchParams);
     }
-    if (operation.op === "create" || operation.op === "update") {
+    if (V3_BODY_OPERATIONS.has(operation.op)) {
       body = validateV3Body(
         operation.resource,
         operation.op,
