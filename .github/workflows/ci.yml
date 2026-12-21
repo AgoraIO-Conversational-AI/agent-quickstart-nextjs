@@ -41,10 +41,14 @@ jobs:
     name: SDK version matches base branch
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
 
       - name: Check Agents SDK major version
+        id: check
         env:
           # Decided by the PR's target branch only, never the source branch name.
           BASE: ${{ github.base_ref }}
@@ -101,29 +105,57 @@ jobs:
             done
           done >> "$out"
           echo "agora-agents dependencies (file|spec|major):"; cat "$out"
-          if [ ! -s "$out" ]; then echo "::error::No agora-agents dependency found."; exit 1; fi
-          bad=$(awk -F'|' '$3 !~ /^[0-9]+$/' "$out")
+          # On failure, log the error and save it for the PR comment step.
+          fail() { echo "::error::$1"; printf '%s\n' "${2:-$1}" > "$RUNNER_TEMP/sdk-version.md"; exit 1; }
+          if [ ! -s "$out" ]; then fail "No agora-agents dependency found."; fi
+          bad=$(awk -F'|' '$3 !~ /^[0-9]+$/ {print $1 " (" $2 ")"}' "$out" | paste -sd';' -)
           if [ -n "$bad" ]; then
-            printf '%s\n' "$bad" | while IFS='|' read -r f spec m; do
-              echo "::error file=$f::agora-agents \"$spec\" in $f does not pin one SDK major version. Bound it, for example >=2.21.0,<3 or ^2.21.0."
-            done
-            exit 1
+            fail "agora-agents in $bad does not pin one SDK major version. Bound it, for example >=2.21.0,<3 or ^2.21.0."
           fi
           majors=$(cut -d'|' -f3 "$out" | sort -u | paste -sd' ' -)
           if [ "$majors" != "${majors% *}" ]; then
-            echo "::error::agora-agents manifests and lockfiles disagree on the SDK major version (v${majors// /, v}). Make them match."; exit 1
+            fail "agora-agents manifests and lockfiles disagree on the SDK major version (v${majors// /, v}). Make them match."
           fi
           found="v$majors"
           if [ "$found" != "$expected" ]; then
             if [ "$expected" = v2 ]; then
-              echo "::error::This PR targets $BASE but uses Agents SDK $found. Retarget it to v3 (or main once v3 is merged there), or restore v2-compatible dependencies."
+              fail "This PR targets $BASE but uses Agents SDK $found. Retarget it to v3 (or main once v3 is merged there), or restore v2-compatible dependencies." \
+                "This PR targets \`$BASE\` but uses Agents SDK $found. To fix it, change the base branch (Edit next to the PR title) to \`v3\`, or \`main\` once v3 is merged there. Or restore v2-compatible dependencies."
             else
-              echo "::error::This PR targets $BASE but uses Agents SDK $found. Retarget it to v2, or update to v3-compatible dependencies."
+              fail "This PR targets $BASE but uses Agents SDK $found. Retarget it to v2, or update to v3-compatible dependencies." \
+                "This PR targets \`$BASE\` but uses Agents SDK $found. To fix it, change the base branch (Edit next to the PR title) to \`v2\`. Or update to v3-compatible dependencies."
             fi
-            exit 1
           fi
           # Informational: prerelease versions and commit pins pass but are flagged.
           { grep -E 'agora-agents-(python|ts)|[0-9](a|b|rc)[0-9]|[0-9]-[0-9a-z]' "$out" || true; } | while IFS='|' read -r f spec m; do
             echo "::notice file=$f::agora-agents in $f is a prerelease or commit pin ($spec). Move to the published release when it is available."
           done
           echo "OK: base $BASE expects Agents SDK $expected and the code uses $found."
+
+      # Posts the failure as one PR comment and updates it on later pushes
+      # (marked resolved once the check passes). It never closes or retargets
+      # the PR. Fork PRs get a read-only token, so this step may not post.
+      - name: Comment on the PR
+        if: always() && steps.check.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          OUTCOME: ${{ steps.check.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          marker='<!-- sdk-version-check -->'
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | tail -n1)
+          if [ "$OUTCOME" = failure ]; then
+            [ -s "$RUNNER_TEMP/sdk-version.md" ] || exit 0
+            body=$(printf '%s\n%s\n\nDetails: %s\n' "$marker" "$(cat "$RUNNER_TEMP/sdk-version.md")" "$RUN_URL")
+          else
+            [ -n "$id" ] || exit 0
+            body=$(printf '%s\nResolved: the Agents SDK version now matches the base branch.\n' "$marker")
+          fi
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
+          fi
