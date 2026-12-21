@@ -36,3 +36,41 @@ jobs:
 
       - name: Verify (lint + typecheck + api-contracts + build)
         run: pnpm run verify
+
+  platform:
+    name: platform (node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22", "24"]
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: platform/package.json
+
+      # Same store location as the root job: the pinned SDK builds ESM from source.
+      - run: pnpm config set store-dir "$RUNNER_TEMP/pnpm-store"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: pnpm
+          cache-dependency-path: platform/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build (includes typecheck)
+        run: pnpm run build
