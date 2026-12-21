@@ -327,3 +327,40 @@ export function campaignContactsFromText(value, isValidPhoneNumber) {
       : { phone };
   });
 }
+
+/**
+ * Build the TTS stage. Generic HTTP takes its endpoint as the stage `url`; other
+ * providers keep theirs in `params`.
+ * @param {string} vendor
+ * @param {Record<string, unknown>} params the form's values, endpoint included
+ * @returns {Record<string, unknown> & {vendor: string}}
+ */
+export function ttsStage(vendor, params) {
+  if (vendor !== "generic_http") return { vendor, params };
+  const { url, ...rest } = params;
+  return { vendor, url, params: rest };
+}
+
+/**
+ * The reverse of `ttsStage`: a saved stage as the form's values.
+ * @param {Record<string, unknown>} stage
+ * @returns {Record<string, unknown>}
+ */
+export function ttsFormParams(stage) {
+  const params = asRecord(stage.params);
+  return stage.vendor === "generic_http" && stage.url ? { ...params, url: stage.url } : params;
+}
+
+/**
+ * Generic HTTP TTS runs on the user's own server, so Agora has no key for it.
+ * @param {Record<string, unknown>} stage
+ */
+export function checkTtsStage(stage) {
+  if (stage.vendor !== "generic_http") return;
+  if (asRecord(stage.credential).mode === "managed") {
+    throw new Error("Generic HTTP TTS needs a stored secret, not Agora managed credentials.");
+  }
+  if (typeof stage.url !== "string" || !stage.url.startsWith("https://")) {
+    throw new Error("Generic HTTP TTS requires an HTTPS endpoint.");
+  }
+}

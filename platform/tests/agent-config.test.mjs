@@ -7,10 +7,13 @@ import { isValidPhoneNumber } from "libphonenumber-js";
 import {
   agentUpdatePatch,
   campaignContactsFromText,
+  checkTtsStage,
   credentialFieldName,
   diffAgentPatch,
   isCampaignContact,
   llmVendorFromSaved,
+  ttsFormParams,
+  ttsStage,
   withoutEndpoints,
 } from "../src/lib/agent-config.mjs";
 
@@ -239,4 +242,37 @@ test("campaign contacts accept E.164 numbers and SIP usernames", () => {
   assert.deepEqual(campaignContactsFromText("\uFEFFphone_number\n10086", isValidPhoneNumber), [{ phone: "10086" }]);
   assert.throws(() => campaignContactsFromText("phone_number\n+1", isValidPhoneNumber), /CSV row 2/);
   assert.throws(() => campaignContactsFromText("not a number", isValidPhoneNumber), /Recipient row 1/);
+});
+
+test("Generic HTTP TTS sends its endpoint as the stage URL and needs an own key", () => {
+  const url = "https://tts.example.com/v1/audio/speech";
+  const values = { url, model: "tts-1", voice: "alloy", response_format: "pcm", sample_rate: 24000 };
+  const { url: _url, ...params } = values;
+  const stage = ttsStage("generic_http", values);
+  assert.deepEqual(stage, { vendor: "generic_http", url: _url, params });
+  assert.deepEqual(ttsFormParams(stage), values); // loading gives the form its values back
+  const minimax = { vendor: "minimax", params: { url } };
+  assert.deepEqual(ttsStage("minimax", { url }), minimax);
+  assert.deepEqual(ttsFormParams({ ...minimax, url: "https://other.example.com" }), { url });
+
+  checkTtsStage({ ...stage, credential: ownKey("api_key") });
+  checkTtsStage(stage); // a kept saved key is not repeated
+  assert.throws(() => checkTtsStage({ ...stage, credential: managed }), /stored secret/);
+  for (const bad of [undefined, "http://tts.example.com"]) {
+    assert.throws(() => checkTtsStage({ ...stage, url: bad }), /HTTPS endpoint/);
+  }
+
+  // Edit the endpoint, then switch away.
+  const saved = savedAgent({ tts: { ...stage, credential: { mode: "byok" } } });
+  const baseline = form({ tts: stage });
+  assert.deepEqual(update(saved, baseline, form({ tts: { ...stage, url: `${url}/v2` } })), {
+    pipeline: { tts: { url: `${url}/v2` } },
+  });
+  const openai = { vendor: "openai", params: { voice: "coral" }, credential: ownKey("api_key") };
+  assert.deepEqual(update(saved, baseline, form({ tts: openai })).pipeline.tts, {
+    ...openai,
+    params: { voice: "coral", model: null, response_format: null, sample_rate: null },
+    url: null,
+    headers: null,
+  });
 });

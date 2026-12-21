@@ -40,8 +40,11 @@ import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
 import {
   agentUpdatePatch,
   campaignContactsFromText,
+  checkTtsStage,
   credentialFieldName,
   llmVendorFromSaved,
+  ttsFormParams,
+  ttsStage,
   withoutEndpoints,
 } from "@/lib/agent-config.mjs";
 import { cn } from "@/lib/utils";
@@ -238,6 +241,7 @@ const TTS_VENDORS = alphabetizeProviders([
   { value: "deepgram", label: "Deepgram" },
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "fishaudio", label: "Fish Audio" },
+  { value: "generic_http", label: "Generic HTTP · OpenAI TTS compatible" },
   { value: "google", label: "Google" },
   { value: "microsoft", label: "Microsoft Azure" },
   { value: "minimax", label: "MiniMax" },
@@ -670,7 +674,7 @@ export function AgentStudioPanel({
 
       const tts = nestedRecord(pipeline, ["tts"]);
       const configuredTtsVendor = nestedString(tts, ["vendor"]) || "minimax";
-      const loadedTtsParams = nestedRecord(tts, ["params"]);
+      const loadedTtsParams = ttsFormParams(tts);
       setTtsVendor(configuredTtsVendor);
       setTtsParamsJson(providerParamsJson(loadedTtsParams));
       setTtsProviderValues(
@@ -975,6 +979,9 @@ export function AgentStudioPanel({
       };
     };
 
+    const tts = withCredential("tts", ttsStage(ttsVendor, ttsParams), ttsCredential);
+    if (validate) checkTtsStage(tts);
+
     const greeting = greetingMessage.trim();
     return {
       agent_name: agentName.trim(),
@@ -1000,11 +1007,7 @@ export function AgentStudioPanel({
                 asrCredential,
               ),
         llm: withCredential("llm", llm, llmCredential),
-        tts: withCredential(
-          "tts",
-          { vendor: ttsVendor, params: ttsParams },
-          ttsCredential,
-        ),
+        tts,
       },
     };
   }
@@ -2126,7 +2129,9 @@ export function AgentStudioPanel({
                               Keep the saved BYOK credential
                             </option>
                           )}
-                          <option value={MANAGED_CREDENTIAL}>Agora managed</option>
+                          {!(type === "tts" && ttsVendor === "generic_http") && (
+                            <option value={MANAGED_CREDENTIAL}>Agora managed</option>
+                          )}
                           {secretOptions.map((reference) => (
                             <option key={reference} value={reference}>
                               {reference}

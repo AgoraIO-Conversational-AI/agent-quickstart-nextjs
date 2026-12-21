@@ -261,6 +261,13 @@ browser never handles ETags (last write wins).
    structured failures. Polling ends on `stopped` or `failed` unless analysis
    is explicitly pending, in which case polling continues for up to one minute.
 
+### Provider notes
+
+- **Generic HTTP TTS** connects the agent to your own text-to-speech server, if
+  it accepts OpenAI-style speech requests. Enter its public HTTPS address and
+  choose a stored secret as its key; Agora managed credentials do not apply. The
+  model, voice and speed are optional, and the audio format is always `pcm`.
+
 ## Server routes
 
 | Method | Route | Purpose |
