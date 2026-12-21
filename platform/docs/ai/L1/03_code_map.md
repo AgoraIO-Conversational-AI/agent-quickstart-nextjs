@@ -14,6 +14,7 @@
 - `src/app/api/session/me/route.ts`: identity response.
 - `src/lib/v3-client.ts`: `agora-agents` client for the selected project (Basic auth) and error JSON.
 - `src/lib/v3-contract.mjs`: v3 route table, list-query filter, ETag-conditional writes, error mapping, call body.
+- `src/lib/agent-config.mjs`: framework-free agent and campaign helpers.
 - `src/lib/studio-api.ts`: Basic-auth console projects (`/dev/v1`) client with safe logs.
 - `src/lib/env.ts`: App ID and public URL environment access.
 - `src/lib/auth.ts`: SSO/bypass identity and signed session cookies.

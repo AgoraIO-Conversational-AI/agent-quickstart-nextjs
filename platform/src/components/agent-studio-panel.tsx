@@ -37,6 +37,7 @@ import { Label } from "@/components/ui/label";
 import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
+import { credentialFieldName } from "@/lib/agent-config.mjs";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -204,11 +205,16 @@ function secretReferences(sets: SecretSetSummary[]): string[] {
 }
 
 function credentialFromChoice(
+  kind: ProviderKind,
+  vendor: string,
   choice: string,
 ): Record<string, unknown> | undefined {
   if (choice === KEEP_CREDENTIAL) return undefined;
   if (choice === MANAGED_CREDENTIAL) return { mode: "managed" };
-  return { mode: "byok", fields: { api_key: choice } };
+  return {
+    mode: "byok",
+    fields: { [credentialFieldName(kind, vendor)]: choice },
+  };
 }
 
 function choiceFromCredential(value: unknown): string {
@@ -994,7 +1000,7 @@ export function AgentStudioPanel({
     const llmParams: Record<string, unknown> = isRecord(llmConfig.params)
       ? { ...llmConfig.params }
       : {};
-    const llm: Record<string, unknown> = {
+    const llm: Record<string, unknown> & { vendor: string } = {
       vendor: llmVendor,
       ...(LLM_STYLES[llmVendor] ? { style: LLM_STYLES[llmVendor] } : {}),
       max_history: maxHistory,
@@ -1013,10 +1019,11 @@ export function AgentStudioPanel({
     if (Object.keys(llmParams).length > 0) llm.params = llmParams;
 
     const withCredential = (
-      config: Record<string, unknown>,
+      kind: ProviderKind,
+      config: Record<string, unknown> & { vendor: string },
       choice: string,
     ) => {
-      const credential = credentialFromChoice(choice);
+      const credential = credentialFromChoice(kind, config.vendor, choice);
       if (choice !== MANAGED_CREDENTIAL) {
         return credential ? { ...config, credential } : config;
       }
@@ -1048,6 +1055,7 @@ export function AgentStudioPanel({
                 credential: { mode: "managed" },
               }
             : withCredential(
+                "asr",
                 {
                   vendor: asrVendor,
                   language: asrLanguage.trim(),
@@ -1055,8 +1063,9 @@ export function AgentStudioPanel({
                 },
                 asrCredential,
               ),
-        llm: withCredential(llm, llmCredential),
+        llm: withCredential("llm", llm, llmCredential),
         tts: withCredential(
+          "tts",
           { vendor: ttsVendor, params: ttsParams },
           ttsCredential,
         ),
@@ -2183,7 +2192,7 @@ export function AgentStudioPanel({
                         </Button>
                         <p className="text-muted-foreground text-xs">
                           Secret references are sent as{" "}
-                          <code>credential.fields.api_key</code>. Saved
+                          <code>credential.fields.{credentialFieldName(type, vendor)}</code>. Saved
                           credentials are write-only, so the editor shows
                           &ldquo;keep&rdquo; until you choose a new one.
                         </p>

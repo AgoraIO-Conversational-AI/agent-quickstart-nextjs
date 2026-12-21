@@ -301,6 +301,7 @@ return JSON `405` responses.
 │   │   ├── agora-sso.ts                     OAuth and customer profile lookup
 │   │   ├── v3-client.ts                     agora-agents v3 client + error JSON
 │   │   ├── v3-contract.mjs                  v3 route table, ETag writes, call body
+│   │   ├── agent-config.mjs                 agent and campaign form helpers
 │   │   ├── studio-api.ts                    console projects HTTP client
 │   │   ├── env.ts                           required server configuration
 │   │   └── parity-contract.mjs              shared validation helpers

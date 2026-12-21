@@ -11,7 +11,7 @@
 - Duplicating is a create operation, not an update: fetch detail, clear the agent ID, then reuse the create form and POST path.
 - Agent deletion is irreversible and removes immutable version history. Re-read campaigns immediately before deletion and block while any `scheduled` or `running` campaign references the agent.
 - v3 agent PATCH is a JSON merge patch: send `null` to clear a field, and never null a `credential` object you did not change, because its secret values cannot be read back.
-- BYOK credential field names are vendor-specific; this demo sends `api_key`. Check the v3 schema before adding providers that need other fields.
+- BYOK credential field names are vendor-specific. `credentialFieldName` in `src/lib/agent-config.mjs` maps them; most are `api_key`. The form offers one secret per stage, so providers that need two fields (Amazon ASR and TTS) cannot use your own key here.
 - Session `analysis` is filled in after the call ends and may be omitted; its absence is not an error. v3 has no recording API, and it returns conversation history only while a session runs. This demo shows neither.
 - Poll by the returned `agent_session_id`. Missing analysis ends polling after a terminal status.
 
