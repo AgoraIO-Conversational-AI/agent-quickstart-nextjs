@@ -270,6 +270,10 @@ browser never handles ETags (last write wins).
   the secret access key, plus an AWS region.
 - **Microsoft** ASR and TTS need your Azure region. **MiniMax** needs your group
   ID when you use your own key.
+- **Changing to a provider with your own key** can take two updates: the agent
+  moves to an Agora managed provider for a moment, then to the one you chose. If
+  the second update fails, the form tells you so that you can fix it and save
+  again.
 - **ARES keywords** are optional names and terms that ARES should recognize more
   reliably, such as product names. Separate them with commas, up to 128. Empty
   the field and save to remove them. ARES always uses Agora managed credentials.

@@ -7,6 +7,7 @@ import { isValidPhoneNumber } from "libphonenumber-js";
 import {
   agentUpdatePatch,
   campaignContactsFromText,
+  agentUpdate,
   checkStage,
   credentialFields,
   diffAgentPatch,
@@ -207,6 +208,35 @@ test("managed credentials are offered only where the API accepts them", () => {
   }
   assert.deepEqual(managedModels("tts", "openai"), ["tts-1"]);
   assert.deepEqual(withoutOwnKeySettings({ vendor: "minimax", params: { group_id: "1", model: "m" } }).params, { model: "m" });
+});
+
+test("an own key with other field names goes through a managed provider", () => {
+  const tts = { vendor: "elevenlabs", params: { voice_id: "v" }, credential: { mode: "byok" } };
+  const saved = savedAgent({ tts });
+  const baseline = form({ tts: keep(tts) });
+  const deepgram = { vendor: "deepgram", params: { model: "aura" }, credential: ownKeyCredential("tts", "deepgram", ["$secrets.p.k"]) };
+  const edit = { saved, baseline, next: form({ tts: deepgram }), speechDefaults: {} };
+  const { interim, patch } = agentUpdate(edit);
+  assert.deepEqual(interim.stages, ["tts"]);
+  assert.deepEqual(Object.keys(interim.patch.pipeline), ["tts"]);
+  assert.deepEqual(interim.patch.pipeline.tts.credential, managed);
+  assert.equal(interim.patch.pipeline.tts.params.voice_id, null);
+  assert.deepEqual(patch.pipeline.tts, {
+    ...deepgram,
+    params: { model: "aura", voice_setting: null, audio_setting: null },
+    headers: null,
+  });
+
+  // A retry after the second request failed needs no interim step.
+  const moved = { ...saved, pipeline: { ...saved.pipeline, tts: interim.patch.pipeline.tts } };
+  assert.equal(agentUpdate({ ...edit, saved: moved, baseline: interim.baseline }).interim, null);
+
+  // The same field name is simply overwritten.
+  const newKey = { ...tts, credential: ownKeyCredential("tts", "elevenlabs", ["$secrets.p.k2"]) };
+  assert.deepEqual(agentUpdate({ ...edit, next: form({ tts: newKey }) }), {
+    interim: null,
+    patch: { pipeline: { tts: { credential: newKey.credential } } },
+  });
 });
 
 test("a stage the saved agent lacks is sent whole", () => {

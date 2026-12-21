@@ -306,6 +306,99 @@ export function agentUpdatePatch({ saved, baseline, next, speechDefaults }) {
 /** @type {Stage[]} */
 const STAGES = ["asr", "llm", "tts"];
 
+/** Managed stages that hold no credential fields. See `agentUpdate`.
+ * @type {Record<Stage, Record<string, unknown>>} */
+const INTERIM_STAGES = {
+  asr: { vendor: "ares", params: {}, credential: { mode: "managed" } },
+  llm: {
+    vendor: "openai",
+    style: "openai",
+    params: { model: "gpt-4o-mini" },
+    credential: { mode: "managed" },
+  },
+  tts: {
+    vendor: "minimax",
+    params: {
+      model: "speech-2.8-turbo",
+      voice_setting: { voice_id: "English_radiant_girl", speed: 1 },
+      audio_setting: { sample_rate: 24000 },
+    },
+    credential: { mode: "managed" },
+  },
+};
+const PROVIDER_KEYS = ["vendor", "style", "url", "model", "headers", "params", "credential"];
+
+/** @param {Record<string, unknown>} value @param {string[]} keys */
+const omit = (value, keys) =>
+  Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
+
+/**
+ * Whether a new own key would leave the old provider's credential fields behind.
+ * @param {Stage} stage
+ * @param {Record<string, unknown>} saved
+ * @param {Record<string, unknown>} next
+ */
+function leavesOldFields(stage, saved, next) {
+  const credential = asRecord(next.credential);
+  if (credential.mode !== "byok" || asRecord(saved.credential).mode !== "byok") return false;
+  const vendor = String(saved.vendor ?? "");
+  // Amazon Bedrock may hold an API key or an AWS key pair, and the API doesn't say which.
+  if (stage === "llm" && vendor === "amazon") return next.vendor !== "amazon";
+  const fields = asRecord(credential.fields);
+  return credentialFields(stage, vendor).some((name) => !(name in fields));
+}
+
+/**
+ * Plan an update as one PATCH, or two when an own key replaces one with other field names.
+ *
+ * The API merges `credential.fields`, rejects null values there, and rejects leftover
+ * names, so `{key}` cannot become `{api_key}` directly. Only a managed credential clears
+ * the fields. `interim` therefore moves those stages to an Agora managed provider first;
+ * `patch` then sets the chosen one.
+ *
+ * If `patch` fails after `interim` succeeded, use the interim response as `saved` and
+ * `interim.baseline` as `baseline` for the next try.
+ *
+ * @param {AgentEdit} edit
+ * @returns {{
+ *   interim: { patch: Record<string, unknown>, baseline: Record<string, unknown>, stages: Stage[] } | null,
+ *   patch: Record<string, unknown>,
+ * }}
+ */
+export function agentUpdate(edit) {
+  const savedPipeline = asRecord(edit.saved.pipeline);
+  const basePipeline = asRecord(edit.baseline.pipeline);
+  const nextPipeline = asRecord(edit.next.pipeline);
+  const stages =
+    savedPipeline.mode === nextPipeline.mode
+      ? STAGES.filter((stage) =>
+          leavesOldFields(stage, asRecord(savedPipeline[stage]), asRecord(nextPipeline[stage])),
+        )
+      : [];
+  if (stages.length === 0) return { interim: null, patch: agentUpdatePatch(edit) };
+
+  /** @type {Record<string, unknown>} */
+  const interimPipeline = {};
+  const saved = { ...savedPipeline };
+  const baseline = { ...basePipeline };
+  for (const stage of stages) {
+    const interim = INTERIM_STAGES[stage];
+    const old = asRecord(savedPipeline[stage]);
+    interimPipeline[stage] = finishStagePatch(stage, interim, old, interim, true);
+    saved[stage] = { ...omit(old, PROVIDER_KEYS), ...interim };
+    baseline[stage] = { ...omit(asRecord(basePipeline[stage]), PROVIDER_KEYS), ...interim };
+  }
+  const interimBaseline = { ...edit.baseline, pipeline: baseline };
+  return {
+    interim: { patch: { pipeline: interimPipeline }, baseline: interimBaseline, stages },
+    patch: agentUpdatePatch({
+      ...edit,
+      saved: { ...edit.saved, pipeline: saved },
+      baseline: interimBaseline,
+    }),
+  };
+}
+
 // A campaign contact is an E.164 number or a SIP username/extension (1–30 characters).
 const SIP_CONTACT = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const CAMPAIGN_CONTACT_MAX_LENGTH = 30;

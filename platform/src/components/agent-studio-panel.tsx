@@ -38,7 +38,7 @@ import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
 import {
-  agentUpdatePatch,
+  agentUpdate,
   campaignContactsFromText,
   checkStage,
   credentialFields,
@@ -1059,7 +1059,7 @@ export function AgentStudioPanel({
       if (!loadedAgentRef.current || !loadedFormRef.current) {
         throw new Error("The agent has not finished loading. Reload the page and try again.");
       }
-      const patch = agentUpdatePatch({
+      const { interim, patch } = agentUpdate({
         saved: loadedAgentRef.current,
         baseline: loadedFormRef.current,
         next: buildAgentBody(),
@@ -1070,10 +1070,25 @@ export function AgentStudioPanel({
         setNotice({ kind: "success", placement, message: "No changes to save." });
         return;
       }
-      const updated = await v3Fetch<AgentSummary>(
-        `agents/${encodeURIComponent(selectedAgentId)}`,
-        { method: "PATCH", body: JSON.stringify(patch) },
-      );
+      const send = (body: Record<string, unknown>) =>
+        v3Fetch<AgentSummary>(`agents/${encodeURIComponent(selectedAgentId)}`, {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        });
+      if (interim) {
+        // The next save must start from this state if the second request fails.
+        const moved = await send(interim.patch);
+        loadedAgentRef.current = { ...loadedAgentRef.current, pipeline: moved.pipeline ?? null };
+        loadedFormRef.current = interim.baseline;
+      }
+      const updated = await send(patch).catch((error: unknown) => {
+        if (!interim) throw error;
+        const reason = error instanceof Error ? error.message : "Could not update agent.";
+        const stages = interim.stages.map((stage) => stage.toUpperCase()).join(" and ");
+        throw new Error(
+          `${reason.replace(/\.?$/, ".")} The new ${stages} provider was not saved, and this agent uses an Agora managed one for now. Fix the problem and save again.`,
+        );
+      });
       if (updated && typeof updated.agent_id === "string") {
         applyAgentDetails(updated);
       }
