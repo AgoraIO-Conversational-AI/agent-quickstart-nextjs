@@ -6,7 +6,7 @@
 
 - Using RTC-only token generation breaks RTM login and transcript/state events.
 - Adding `advancedFeatures` (`enable_rtm`, `enable_tools`) or `parameters` (`data_channel`, `enable_metrics`, `enable_error_message`, `audio_scenario`) to the agent makes v3 reject the session.
-- `area` is optional and defaults to global. `Area.CN` fails because the v3 API isn't available there yet.
+- `area` is optional and defaults to global.
 - Agent metrics and agent error events are not delivered on v3 sessions; an empty latency header is expected, not a regression.
 - The v2 `think()` session method throws on v3. Use `say()`, `inject()`, and `interrupt()`.
 - Removing `isReady` guard can trigger StrictMode double-initialization and duplicate/missing tracks.

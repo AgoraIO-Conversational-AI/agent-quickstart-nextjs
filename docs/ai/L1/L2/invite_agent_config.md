@@ -141,7 +141,7 @@ pnpm run typecheck
 | `500 Agora credentials are not set`                    | `NEXT_AGORA_APP_CERTIFICATE` missing in env.                   |
 | Agent joins but never speaks                           | TTS misconfigured (wrong `voiceId` or missing BYOK key).       |
 | Agent state stuck on `IDLE`                            | RTM client not logged in or not subscribed yet.                |
-| Session start rejected                                 | `advancedFeatures`/`parameters` added back, or `Area.CN` set.  |
+| Session start rejected                                 | `advancedFeatures`/`parameters` added back.                    |
 | Latency header empty                                   | Expected: metrics are not delivered on v3 sessions.    |
 | `verify:api` fails on the route                        | New required field added without updating the harness.         |
 
