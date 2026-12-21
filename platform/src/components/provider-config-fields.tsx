@@ -17,6 +17,8 @@ type Field = {
   path: string; label: string; type?: "text" | "url" | "number" | "select" | "boolean" | "textarea" | "csv";
   defaultValue?: string | boolean; placeholder?: string; required?: boolean;
   section?: "model";
+  /** Hidden with Agora managed credentials, which use Agora's own endpoint and account. */
+  ownKeyOnly?: boolean;
   options?: Array<{ label: string; value: string }>; min?: number; max?: number; step?: number;
 };
 const f = (path: string, label: string, options: Omit<Field, "path" | "label"> = {}): Field => ({ path, label, ...options });
@@ -26,11 +28,11 @@ const rates = choices("8000", "16000", "22050", "24000", "44100", "48000");
 const ASR: Record<string, Field[]> = {
   ares: [f("keywords", "Keywords", { type: "csv", placeholder: "Agora, conversational AI" })],
   deepgram: [f("model", "Model", { type: "select", defaultValue: "nova-3", options: choices("nova-3", "nova-2"), section: "model" }), f("url", "WebSocket URL", { type: "url", defaultValue: "wss://api.deepgram.com/v1/listen" }), f("keyterm", "Keywords", { placeholder: "Agora%20Winnfield" })],
-  microsoft: [f("phrase_list", "Phrase list", { type: "csv", placeholder: "Agora, conversational AI" })],
+  microsoft: [f("region", "Azure region", { placeholder: "eastus", required: true }), f("phrase_list", "Phrase list", { type: "csv", placeholder: "Agora, conversational AI" })],
   openai: [f("input_audio_transcription.model", "Model", { defaultValue: "gpt-4o-mini-transcribe", required: true, section: "model" }), f("input_audio_transcription.prompt", "Transcription prompt", { type: "textarea", defaultValue: "Transcribe the caller accurately." })],
   speechmatics: [f("uri", "WebSocket URL", { type: "url", defaultValue: "wss://eu2.rt.speechmatics.com/v2" })],
   assemblyai: [f("uri", "WebSocket URL", { type: "url", defaultValue: "wss://streaming.assemblyai.com/v3/ws" })],
-  amazon: [f("media_sample_rate_hz", "Sample rate", { type: "select", defaultValue: "16000", options: rates }), f("media_encoding", "Encoding", { type: "select", defaultValue: "pcm", options: choices("pcm", "opus", "flac") })],
+  amazon: [f("region", "AWS region", { defaultValue: "us-east-1", required: true }), f("media_sample_rate_hz", "Sample rate", { type: "select", defaultValue: "16000", options: rates }), f("media_encoding", "Encoding", { type: "select", defaultValue: "pcm", options: choices("pcm", "opus", "flac") })],
   google: [f("project_id", "Google Cloud project ID", { required: true }), f("location", "Location", { defaultValue: "global", required: true }), f("model", "Model", { defaultValue: "long", section: "model" })],
   sarvam: [],
   xai: [f("base_url", "WebSocket URL", { type: "url", defaultValue: "wss://api.x.ai/v1/stt" }), f("sample_rate", "Sample rate", { type: "select", defaultValue: "16000", options: rates })],
@@ -46,12 +48,12 @@ const LLM: Record<string, Field[]> = {
   amazon: [f("url", "Bedrock endpoint", { type: "url", defaultValue: "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.anthropic.claude-sonnet-4-20250514-v1:0/converse-stream", required: true }), f("region", "Region", { defaultValue: "us-east-1", required: true }), f("model", "Model", { defaultValue: "us.anthropic.claude-sonnet-4-20250514-v1:0", required: true })],
   dify: [f("url", "Dify endpoint", { type: "url", placeholder: "https://example.ai-plugin.io/convoai/dify-completion", required: true }), f("params.model", "Model", { defaultValue: "default", required: true })],
   xai: [f("url", "Endpoint", { type: "url", defaultValue: "https://api.x.ai/v1/chat/completions", required: true }), f("params.model", "Model", { defaultValue: "grok-4.3", required: true })],
-  custom: [f("url", "OpenAI-compatible endpoint", { type: "url", placeholder: "https://your-llm.example/v1/chat/completions", required: true }), f("params.model", "Model", { placeholder: "your-model", required: true })],
+  custom: [f("url", "OpenAI-compatible endpoint", { type: "url", placeholder: "https://your-llm.example/v1/chat/completions", required: true }), f("params.model", "Model", { placeholder: "your-model (optional)" })],
 };
 
 const TTS: Record<string, Field[]> = {
-  minimax: [f("url", "WebSocket URL", { type: "url", defaultValue: "wss://api-uw.minimax.io/ws/v1/t2a_v2", required: true }), f("model", "Model", { type: "select", defaultValue: "speech-2.8-turbo", required: true, options: [{ label: "Speech 2.8 Turbo", value: "speech-2.8-turbo" }, { label: "Speech 2.6 Turbo", value: "speech-2.6-turbo" }] }), f("voice_setting.voice_id", "Voice ID", { defaultValue: "English_radiant_girl", required: true }), f("voice_setting.speed", "Speed", { type: "number", defaultValue: "1", min: 0.5, max: 2, step: 0.1 }), f("audio_setting.sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates })],
-  microsoft: [f("voice_name", "Voice", { defaultValue: "en-US-AndrewMultilingualNeural", required: true }), f("speed", "Speed", { type: "number", defaultValue: "1", min: 0.5, max: 2, step: 0.1 }), f("volume", "Volume", { type: "number", defaultValue: "100", min: 0, max: 100 }), f("sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates })],
+  minimax: [f("url", "WebSocket URL", { type: "url", defaultValue: "wss://api-uw.minimax.io/ws/v1/t2a_v2", required: true }), f("model", "Model", { type: "select", defaultValue: "speech-2.8-turbo", required: true, options: [{ label: "Speech 2.8 Turbo", value: "speech-2.8-turbo" }, { label: "Speech 2.6 Turbo", value: "speech-2.6-turbo" }] }), f("voice_setting.voice_id", "Voice ID", { defaultValue: "English_radiant_girl", required: true }), f("group_id", "MiniMax group ID", { required: true, ownKeyOnly: true }), f("voice_setting.speed", "Speed", { type: "number", defaultValue: "1", required: true, min: 0.5, max: 2, step: 0.1 }), f("audio_setting.sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates })],
+  microsoft: [f("region", "Azure region", { placeholder: "eastus", required: true }), f("voice_name", "Voice", { defaultValue: "en-US-AndrewMultilingualNeural", required: true }), f("speed", "Speed", { type: "number", defaultValue: "1", min: 0.5, max: 2, step: 0.1 }), f("volume", "Volume", { type: "number", defaultValue: "100", min: 0, max: 100 }), f("sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates })],
   elevenlabs: [f("base_url", "WebSocket URL", { type: "url", defaultValue: "wss://api.elevenlabs.io/v1", required: true }), f("model_id", "Model", { defaultValue: "eleven_flash_v2_5", required: true }), f("voice_id", "Voice ID", { required: true }), f("sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates }), f("speed", "Speed", { type: "number", defaultValue: "1", min: 0.7, max: 1.2, step: 0.05 }), f("stability", "Stability", { type: "number", defaultValue: "0.5", min: 0, max: 1, step: 0.05 }), f("similarity_boost", "Similarity boost", { type: "number", defaultValue: "0.75", min: 0, max: 1, step: 0.05 }), f("style", "Style", { type: "number", defaultValue: "0", min: 0, max: 1, step: 0.05 }), f("use_speaker_boost", "Speaker boost", { type: "boolean", defaultValue: true })],
   deepgram: [f("base_url", "WebSocket URL", { type: "url", defaultValue: "wss://api.deepgram.com/v1/speak" }), f("model", "Voice model", { defaultValue: "aura-2-thalia-en", required: true }), f("sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates })],
   murf: [f("base_url", "WebSocket URL", { type: "url", defaultValue: "wss://global.api.murf.ai/v1/speech/stream-input" }), f("voiceId", "Voice", { defaultValue: "Matthew" }), f("locale", "Locale", { defaultValue: "en-US" }), f("model", "Model", { defaultValue: "FALCON" }), f("rate", "Rate", { type: "number", defaultValue: "0", step: 0.1 }), f("pitch", "Pitch", { type: "number", defaultValue: "0", step: 0.1 }), f("sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates })],
@@ -62,8 +64,8 @@ const TTS: Record<string, Field[]> = {
   rime: [f("base_url", "WebSocket URL", { type: "url", defaultValue: "wss://users.rime.ai/ws2" }), f("speaker", "Speaker", { defaultValue: "cove", required: true }), f("modelId", "Model", { defaultValue: "mistv2", required: true })],
   fishaudio: [f("reference_id", "Voice model ID", { required: true }), f("backend", "Backend model", { defaultValue: "speech-1.5", required: true })],
   google: [f("VoiceSelectionParams.name", "Voice", { defaultValue: "en-US-Chirp3-HD-Charon", required: true }), f("AudioConfig.speaking_rate", "Speaking rate", { type: "number", defaultValue: "1", min: 0.25, max: 2, step: 0.1 }), f("AudioConfig.sample_rate_hertz", "Sample rate", { type: "select", defaultValue: "24000", options: rates })],
-  amazon: [f("voice", "Voice", { defaultValue: "Joanna", required: true }), f("engine", "Engine", { type: "select", defaultValue: "neural", required: true, options: choices("standard", "neural", "long-form", "generative") })],
-  sarvam: [f("speaker", "Speaker", { type: "select", defaultValue: "anushka", required: true, options: choices("anushka", "manisha", "vidya", "arya", "abhilash", "karun", "hitesh") }), f("target_language_code", "Language", { defaultValue: "en-IN", required: true }), f("pitch", "Pitch", { type: "number", defaultValue: "0", min: -0.75, max: 0.75, step: 0.05 }), f("pace", "Pace", { type: "number", defaultValue: "1", min: 0.3, max: 3, step: 0.1 }), f("loudness", "Loudness", { type: "number", defaultValue: "1", min: 0.1, max: 3, step: 0.1 }), f("sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates })],
+  amazon: [f("region_name", "AWS region", { defaultValue: "us-east-1", required: true }), f("voice", "Voice", { defaultValue: "Joanna", required: true }), f("engine", "Engine", { type: "select", defaultValue: "neural", required: true, options: choices("standard", "neural", "long-form", "generative") })],
+  sarvam: [f("model", "Model", { defaultValue: "bulbul:v3", required: true }), f("speaker", "Speaker", { defaultValue: "shubh", required: true }), f("target_language_code", "Language", { defaultValue: "en-IN", required: true }), f("pace", "Pace", { type: "number", defaultValue: "1", min: 0.5, max: 2, step: 0.1 }), f("speech_sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates })],
   xai: [f("voice_id", "Voice ID", { defaultValue: "eve" }), f("language", "Language", { defaultValue: "en", required: true }), f("sample_rate", "Sample rate", { type: "select", defaultValue: "16000", options: rates })],
 };
 
@@ -130,8 +132,7 @@ function VoiceField({
 export function ProviderConfigFields({ kind, vendor, values, onChange, section, emptyLabel, afterModelField, managed }: { kind: Kind; vendor: string; values: ProviderConfigValues; onChange: (values: ProviderConfigValues) => void; section?: "model" | "settings"; emptyLabel?: string; afterModelField?: ReactNode; managed?: boolean }) {
   const fields = fieldsFor(kind, vendor).filter((field) =>
     (!section || (section === "model" ? field.section === "model" : field.section !== "model")) &&
-    // Agora-managed credentials always use Agora's own endpoint.
-    !(managed && field.type === "url"),
+    !(managed && (field.type === "url" || field.ownKeyOnly)),
   );
   if (!fields.length && emptyLabel) return <div className="space-y-2"><Label>Model</Label><p className="border-input bg-muted/20 rounded-md border px-3 py-2 text-sm text-muted-foreground">{emptyLabel}</p></div>;
   if (!fields.length) return <p className="text-muted-foreground text-sm">No additional provider settings.</p>;
