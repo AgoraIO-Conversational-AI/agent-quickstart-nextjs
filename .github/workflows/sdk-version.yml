@@ -1,0 +1,174 @@
+name: sdk-version
+
+# Checks that a PR's agora-agents SDK major matches its base branch.
+# pull_request_target runs this from the base branch's copy, so it also runs
+# when the PR has merge conflicts, and reruns when the base branch changes.
+# It has a write token, so it never checks out or runs PR code: it reads the
+# dependency files as plain text through the API.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: sdk-version-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  sdk-version:
+    name: SDK version matches base branch
+    # Edits only matter when they change the base branch.
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    runs-on: ubuntu-latest
+    steps:
+      # Saved under $RUNNER_TEMP/pr as plain text and only read with grep/sed.
+      - name: Read the PR's dependency files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          src="$RUNNER_TEMP/pr"
+          for f in package.json platform/package.json pnpm-lock.yaml platform/pnpm-lock.yaml; do
+            mkdir -p "$src/$(dirname "$f")"
+            if gh api "repos/$GITHUB_REPOSITORY/contents/$f?ref=$HEAD_SHA" -H 'Accept: application/vnd.github.raw' > "$src/$f" 2> "$RUNNER_TEMP/gh-error"; then
+              echo "Read $f"
+            elif grep -q '(HTTP 404)' "$RUNNER_TEMP/gh-error"; then
+              rm -f "$src/$f"
+              echo "No $f in the PR."
+            else
+              cat "$RUNNER_TEMP/gh-error" >&2
+              echo "::error::Could not read $f from the PR."
+              exit 1
+            fi
+          done
+
+      - name: Check Agents SDK major version
+        id: check
+        env:
+          # The PR's target branch, never the source branch name.
+          BASE: ${{ github.event.pull_request.base.ref }}
+          # This workflow runs from the target branch's copy of this file
+          # (pull_request_target), so each branch declares the SDK major it
+          # requires. This is the v3 line's copy. Once v3 is merged into main,
+          # main's copy says v3 too.
+          EXPECTS: v3
+        run: |
+          cd "$RUNNER_TEMP/pr"
+          expected="$EXPECTS"
+          # Major of one version: 2.21.0 -> 2, 3.0.0b1 -> 3.
+          major() { m=${1#v}; m=${m%%[!0-9]*}; echo "${m:-?}"; }
+          # The single major a version spec allows, or "range" when it allows
+          # more than one (no upper bound, *, latest, ||). Covers npm (^2.21.0,
+          # ~2.1, 2.x, >=2 <3) and pip (>=2.21.0,<3, ==3.0.0b1, ~=2.21) specs.
+          spec_major() {
+            one="" lo="" hi="" hi_incl=""
+            IFS=", " read -r -a clauses <<< "$1"
+            for c in "${clauses[@]}"; do
+              case "$c" in
+                '!='*) ;;
+                '~='*) v=${c#~=}; case "$v" in *.*) one=$(major "$v") ;; *) echo range; return ;; esac ;;
+                '=='*|'='*|'^'*|'~'*|[0-9]*) v=${c#==}; v=${v#=}; v=${v#^}; v=${v#\~}; one=$(major "$v") ;;
+                '>='*|'>'*) v=${c#>=}; lo=$(major "${v#>}") ;;
+                '<='*) hi=${c#<=}; hi_incl=1 ;;
+                '<'*) hi=${c#<} ;;
+                *) echo range; return ;;
+              esac
+            done
+            if [ -n "$one" ]; then echo "$one"; return; fi
+            if [ -n "$lo" ] && [ -n "$hi" ]; then
+              [ "$(major "$hi")" = "$lo" ] && { echo "$lo"; return; }
+              h=$hi; while [ "${h%.0}" != "$h" ]; do h=${h%.0}; done
+              [ -z "$hi_incl" ] && [ "$h" = "$((lo + 1))" ] && { echo "$lo"; return; }
+            fi
+            echo range
+          }
+          out=$(mktemp)
+          # package.json specs plus the versions pnpm-lock.yaml resolved. A
+          # github:AgoraIO/agora-agents-ts pin is the 3.0.0 source pin, so v3.
+          for f in package.json platform/package.json; do
+            [ -f "$f" ] || continue
+            { grep -hE '"agora-agents"[[:space:]]*:' "$f" || true; } | sed -E 's/.*:[[:space:]]*"([^"]*)".*/\1/' | while IFS= read -r spec; do
+              case "$spec" in *agora-agents-ts*) m=3 ;; *) m=$(spec_major "$spec") ;; esac
+              echo "$f|$spec|$m"
+            done
+          done > "$out"
+          for f in pnpm-lock.yaml platform/pnpm-lock.yaml; do
+            [ -f "$f" ] || continue
+            { grep -hE "^  '?agora-agents@" "$f" || true; } | sed -E "s/^  '?agora-agents@//; s/[(].*//; s/'?:[[:space:]]*\$//" | sort -u | while IFS= read -r spec; do
+              case "$spec" in *agora-agents-ts*) m=3 ;; *) m=$(spec_major "$spec") ;; esac
+              echo "$f|$spec|$m"
+            done
+          done >> "$out"
+          echo "agora-agents dependencies (file|spec|major):"; cat "$out"
+          # On failure, log the error and save it for the PR comment step.
+          fail() { echo "::error::$1"; printf '%s\n' "${2:-$1}" > "$RUNNER_TEMP/sdk-version.md"; exit 1; }
+          if [ ! -s "$out" ]; then fail "No agora-agents dependency found."; fi
+          bad=$(awk -F'|' '$3 !~ /^[0-9]+$/ {print $1 " (" $2 ")"}' "$out" | paste -sd';' -)
+          if [ -n "$bad" ]; then
+            fail "agora-agents in $bad does not pin one SDK major version. Bound it, for example >=2.21.0,<3 or ^2.21.0."
+          fi
+          majors=$(cut -d'|' -f3 "$out" | sort -u | paste -sd' ' -)
+          if [ "$majors" != "${majors% *}" ]; then
+            fail "agora-agents manifests and lockfiles disagree on the SDK major version (v${majors// /, v}). Make them match."
+          fi
+          found="v$majors"
+          if [ "$found" != "$expected" ]; then
+            if [ "$expected" = v2 ]; then
+              fail "This PR targets $BASE but uses Agents SDK $found. Retarget it to v3 (or main once v3 is merged there), or restore v2-compatible dependencies." \
+                "This PR targets \`$BASE\` but uses Agents SDK $found. To fix it, change the base branch (Edit next to the PR title) to \`v3\`, or \`main\` once v3 is merged there. Or restore v2-compatible dependencies. The check reruns when you change the base branch or push."
+            else
+              fail "This PR targets $BASE but uses Agents SDK $found. Retarget it to v2, or update to v3-compatible dependencies." \
+                "This PR targets \`$BASE\` but uses Agents SDK $found. To fix it, change the base branch (Edit next to the PR title) to \`v2\`. Or update to v3-compatible dependencies. The check reruns when you change the base branch or push."
+            fi
+          fi
+          # Informational: prerelease versions and commit pins pass but are flagged.
+          { grep -E 'agora-agents-(python|ts)|[0-9](a|b|rc)[0-9]|[0-9]-[0-9a-z]' "$out" || true; } | while IFS='|' read -r f spec m; do
+            echo "::notice file=$f::agora-agents in $f is a prerelease or commit pin ($spec). Move to the published release when it is available."
+          done
+          echo "OK: base $BASE expects Agents SDK $expected and the code uses $found."
+
+      # Posts the failure as a PR comment (updated on later failing pushes).
+      # When a later run passes, posts a follow-up and marks the failure
+      # comment as resolved (collapsed, kept in history). It never closes or
+      # retargets the PR.
+      - name: Comment on the PR
+        if: always() && steps.check.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          OUTCOME: ${{ steps.check.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          marker='<!-- sdk-version-check -->'
+          # Failure comments from this check that are not resolved yet: "<node id> <database id>".
+          open=$(gh api graphql -F n="$PR" -f o="${GITHUB_REPOSITORY%/*}" -f r="${GITHUB_REPOSITORY#*/}" -f query='
+            query($o: String!, $r: String!, $n: Int!) {
+              repository(owner: $o, name: $r) { pullRequest(number: $n) { comments(last: 100) {
+                nodes { id databaseId isMinimized body author { login } } } } }
+            }' --jq ".data.repository.pullRequest.comments.nodes[]
+              | select(.author.login == \"github-actions\" and (.isMinimized | not) and (.body | startswith(\"$marker\")))
+              | \"\(.id) \(.databaseId)\"")
+          if [ "$OUTCOME" = failure ]; then
+            [ -s "$RUNNER_TEMP/sdk-version.md" ] || exit 0
+            body=$(printf '%s\n%s\n\nDetails: %s\n' "$marker" "$(cat "$RUNNER_TEMP/sdk-version.md")" "$RUN_URL")
+            last=$(printf '%s\n' "$open" | tail -n1 | cut -d' ' -f2)
+            if [ -n "$last" ]; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$last" -f body="$body" > /dev/null
+            else
+              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
+            fi
+          elif [ -n "$open" ]; then
+            body=$(printf '<!-- sdk-version-check:resolved -->\nThe SDK version now matches the `%s` base branch. Thanks!\n' "$BASE")
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
+            printf '%s\n' "$open" | while read -r node _; do
+              gh api graphql -f id="$node" -f query='
+                mutation($id: ID!) {
+                  minimizeComment(input: {subjectId: $id, classifier: RESOLVED}) { minimizedComment { isMinimized } }
+                }' > /dev/null
+            done
+          fi
