@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import Image from 'next/image';
+import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 type QuickstartConversationLayoutProps = {
@@ -50,6 +51,7 @@ export function QuickstartConversationLayout({
             aria-label="End conversation with AI agent"
             title="End conversation"
           >
+            <X aria-hidden="true" />
             End Conversation
           </Button>
         </div>
