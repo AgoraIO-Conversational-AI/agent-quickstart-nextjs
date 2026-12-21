@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { generateClientToken } from 'agora-agents';
+import {
+  isChannelTooLong,
+  isUidTooLarge,
+  MAX_CHANNEL_BYTES,
+  MAX_RTC_UID,
+} from '@/lib/agora';
 
 const EXPIRATION_TIME_IN_SECONDS = 3600;
 
@@ -28,6 +34,19 @@ export async function GET(request: NextRequest) {
     ? Math.floor(Math.random() * 9_999_000) + 1000
     : parsedUid;
   const channelName = searchParams.get('channel') || generateChannelName();
+
+  if (isChannelTooLong(channelName)) {
+    return NextResponse.json(
+      { error: `channel must not exceed ${MAX_CHANNEL_BYTES} bytes` },
+      { status: 400 },
+    );
+  }
+  if (isUidTooLarge(uid)) {
+    return NextResponse.json(
+      { error: `uid must not exceed ${MAX_RTC_UID}` },
+      { status: 400 },
+    );
+  }
 
   try {
     // RTC + RTM only: the browser joins the channel and reads agent events over RTM,

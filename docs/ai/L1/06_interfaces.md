@@ -9,6 +9,7 @@
 Query params:
 
 - `uid` optional; invalid/zero resolves to random RTM-safe UID.
+- A `channel` over 64 UTF-8 bytes or a `uid` over `2147483647` returns `400`.
 - `channel` optional; defaults to generated `ai-conversation-<ts>-<rand>`.
 
 Success response:
@@ -35,7 +36,7 @@ Success (`AgentResponse`):
 { "agent_id": "...", "create_ts": 1710000000, "state": "running" }
 ```
 
-Validation failures return `400`; server failures return `500`.
+Validation failures return `400`, including input the SDK rejects, a `channel_name` over 64 UTF-8 bytes, and a `requester_id` over `2147483647`; server failures return `500`.
 
 `state` is the session status when the start resolves, usually `starting` or `running`. Compare statuses without regard to case.
 

@@ -309,6 +309,48 @@ async function verifyInviteAgentValidation() {
   );
 }
 
+async function verifyRtcLimits() {
+  const { POST: inviteAgent } = await import('../app/api/invite-agent/route');
+  const { GET: generateAgoraToken } =
+    await import('../app/api/generate-agora-token/route');
+  const maxChannel = 'é'.repeat(32); // 64 UTF-8 bytes
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests++;
+    return Response.json({ agent_session_id: 'session-id', create_ts: 1, status: 'starting' });
+  };
+  const invite = (channel_name: string, requester_id: string | number) =>
+    inviteAgent(new NextRequest('http://localhost/api/invite-agent', {
+      body: JSON.stringify({ channel_name, requester_id }),
+      method: 'POST',
+    }));
+  const token = (channel: string, uid: string) =>
+    generateAgoraToken(new NextRequest(
+      `http://localhost/api/generate-agora-token?${new URLSearchParams({ channel, uid })}`,
+    ));
+  try {
+    for (const [name, response, message] of [
+      ['invite channel', await invite(`${maxChannel}x`, '4321'), '64 bytes'],
+      ['invite uid', await invite('test-channel', '2147483648'), '2147483647'],
+      ['invite numeric uid', await invite('test-channel', 2147483648), '2147483647'],
+      // The SDK rejects this one: the agent joins with an integer UID.
+      ['invite uid type', await invite('test-channel', 'user-a'), 'UID type'],
+      ['token channel', await token(`${maxChannel}x`, '4321'), '64 bytes'],
+      ['token uid', await token('test-channel', '2147483648'), '2147483647'],
+    ] as const) {
+      const body = await getJson(response);
+      assert(response.status === 400 && String(body.error).includes(message),
+        `${name} over the limit should return 400 with the reason`);
+    }
+    assert(requests === 0, 'Invalid RTC input must not reach the API');
+    assert((await token(maxChannel, '2147483647')).status === 200, 'Accept a token at both limits');
+    assert((await invite(maxChannel, '2147483647')).status === 200, 'Accept an invite at both limits');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
 async function verifyInviteAgentSuccess() {
   const { POST: inviteAgent } = await import('../app/api/invite-agent/route');
   const originalFetch = globalThis.fetch;
@@ -497,6 +539,7 @@ async function main() {
   await verifyChatCompletionsSseDone();
   await verifyInviteAgentValidation();
   await verifyInviteAgentSuccess();
+  await verifyRtcLimits();
   await verifyStopConversationValidation();
   await verifyStopConversationSuccess();
   await verifyStopConversationAlreadyStopped();
