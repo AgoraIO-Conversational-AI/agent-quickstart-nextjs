@@ -10,7 +10,7 @@ export function sessionIsFinal(status) {
  * @param {string} name
  */
 export function sessionMatchesAgent(session, id, name) {
-  // Explicit null marks an ephemeral session. Older preview responses omit the ID.
+  // Explicit null marks an ephemeral session. Some responses omit the ID.
   if (session.agent_id !== undefined) return session.agent_id === id;
   if (session.labels?.agent_id) return session.labels.agent_id === id;
   return Boolean(name) && session.agent_name === name;

@@ -24,7 +24,7 @@ import {
 const rawResponse = (status, headers = {}) => ({
   status,
   statusText: "",
-  url: "https://preview.ai.agora.io/",
+  url: "https://agents.api.agora.io/",
   redirected: false,
   type: "basic",
   headers: new Headers(headers),
@@ -63,11 +63,11 @@ test("route table rejects unsupported resources and methods", () => {
 });
 
 test("list query keeps only documented keys and parses integers", () => {
-  const params = new URLSearchParams("limit=10&cursor=abc&status=RUNNING,STOPPED&foo=bar&started_after=5");
+  const params = new URLSearchParams("limit=10&cursor=abc&status=running,stopped&foo=bar&started_after=5");
   assert.deepEqual(listQuery("sessions", params), {
     limit: 10,
     cursor: "abc",
-    status: "RUNNING,STOPPED",
+    status: "running,stopped",
     started_after: 5,
   });
   assert.deepEqual(listQuery("agents", params), { limit: 10, cursor: "abc" });
@@ -198,15 +198,23 @@ test("bodies accept only documented fields, never server-owned SDK options", asy
   assert.equal(calls.length, 0);
 });
 
-test("PSTN uses Basic auth and retrieves the session by its runtime ID", async () => {
-  const { AgoraClient, Area } = await import("agora-agents");
+for (const [name, baseUrl, base] of [
+  ["the default host", undefined, "https://agents.api.agora.io/v1/projects/project/sessions"],
+  ["another origin", "https://preview.ai.agora.io", "https://preview.ai.agora.io/conversational-ai/v1/projects/project/sessions"],
+]) test(`PSTN uses Basic auth and retrieves the session by its runtime ID on ${name}`, async (t) => {
+  // Check the SDK's own default, not an origin set in the shell.
+  const envBaseUrl = process.env.AGORA_AGENTS_V3_BASE_URL;
+  delete process.env.AGORA_AGENTS_V3_BASE_URL;
+  t.after(() => {
+    if (envBaseUrl !== undefined) process.env.AGORA_AGENTS_V3_BASE_URL = envBaseUrl;
+  });
+  const { AgoraClient } = await import("agora-agents");
   const requests = [];
   const client = new AgoraClient({
-    area: Area.US,
     appId: "project",
     customerId: "customer",
     customerSecret: "secret",
-    v3: { baseUrl: "https://preview.ai.agora.io" },
+    v3: { baseUrl },
     fetch: async (url, init) => {
       requests.push(new Request(url, init));
       return Response.json({
@@ -219,7 +227,6 @@ test("PSTN uses Basic auth and retrieves the session by its runtime ID", async (
   const input = callSessionRequest({ to: "+15551234567", agentId: "3f6c2a9e-8d1b-4e7a-9c55-0b2f7d1e4a10", phoneNumberId: "92e68758-3d3a-4f27-8b93-3fd8d834467c" });
   const session = await client.sessions.start(input);
   const detail = await executeV3Operation(client, resolveV3Operation("GET", ["sessions", session.agent_session_id]));
-  const base = "https://preview.ai.agora.io/conversational-ai/v1/projects/project/sessions";
   const stopping = await executeV3Operation(client, resolveV3Operation("POST", ["sessions", session.agent_session_id, "stop"]));
   assert.equal(stopping.status, "stopping");
   assert.deepEqual(requests.map(r => [r.method, r.url]), [["POST", base], ["GET", base + "/runtime"], ["POST", base + "/runtime:stop"]]);
@@ -237,7 +244,7 @@ test("reject malformed phone numbers before dialing", () => {
   }
 });
 
-test("history uses saved IDs and recognizes terminal statuses across previews", async () => {
+test("history uses saved IDs and recognizes terminal statuses in any case", async () => {
   const { sessionIsFinal, sessionMatchesAgent } = await import("../src/components/session-state.mjs");
   for (const status of ["stopped", "failed", "STOPPED", "FAILED"]) assert.ok(sessionIsFinal(status));
   for (const status of ["running", "stopping", undefined]) assert.equal(sessionIsFinal(status), false);

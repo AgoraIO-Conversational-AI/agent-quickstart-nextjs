@@ -1,4 +1,4 @@
-// Browser helpers for the backend's `/api/v3/*` routes (Agora Conversational AI v3 preview).
+// Browser helpers for the backend's `/api/v3/*` routes (Agora Conversational AI v3).
 
 export type V3List<T> = {
   data?: { count?: number; list?: T[] };

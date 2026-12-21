@@ -1,5 +1,5 @@
 import { inflateSync } from 'node:zlib';
-import { AgoraClient, Area, V3Error } from 'agora-agents';
+import { AgoraClient, V3Error } from 'agora-agents';
 import { NextRequest } from 'next/server';
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -43,6 +43,8 @@ function getJson(response: Response) {
 
 process.env.NEXT_PUBLIC_AGORA_APP_ID = '0123456789abcdef0123456789abcdef';
 process.env.NEXT_AGORA_APP_CERTIFICATE = 'fedcba9876543210fedcba9876543210';
+// Check the SDK's default host, not one set in the shell.
+delete process.env.AGORA_AGENTS_V3_BASE_URL;
 
 async function verifyGenerateAgoraTokenRoute() {
   const { GET: generateAgoraToken } =
@@ -313,8 +315,8 @@ async function verifyInviteAgentSuccess() {
   let starts = 0;
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
-    assert(request.method === 'POST' && new URL(request.url).pathname ===
-      `/conversational-ai/v1/projects/${process.env.NEXT_PUBLIC_AGORA_APP_ID}/sessions/ephemeral`,
+    assert(request.method === 'POST' && request.url ===
+      `https://agents.api.agora.io/v1/projects/${process.env.NEXT_PUBLIC_AGORA_APP_ID}/sessions/ephemeral`,
       'RTC invitations must only start ephemeral sessions');
     const { transport, agent, agent_id } = await request.json();
     assert(transport.type === 'rtc' && transport.channel === 'test-channel' && transport.uid === '123456' &&
@@ -322,8 +324,10 @@ async function verifyInviteAgentSuccess() {
       'Unexpected RTC transport');
     assert(!agent_id && agent.greeting && agent.pipeline && !agent.advanced_features && !agent.parameters,
       'Expected inline v3 agent configuration');
+    assert(agent.pipeline.llm.params.top_p === 0.9 && agent.pipeline.tts.params.model === 'speech-2.6-turbo',
+      'Expected LLM and TTS settings that the v3 API accepts');
     starts++;
-    return Response.json({ agent_session_id: 'session-id', create_ts: 1, status: 'RUNNING' });
+    return Response.json({ agent_session_id: 'session-id', create_ts: 1, status: 'starting' });
   };
   try {
     const response = await inviteAgent(new NextRequest('http://localhost/api/invite-agent', {
@@ -331,8 +335,8 @@ async function verifyInviteAgentSuccess() {
       method: 'POST',
     }));
     const body = await getJson(response);
-    assert(starts === 1 && response.ok && body.agent_id === 'session-id' && body.state === 'RUNNING',
-      'Return the session ID from a single ephemeral start');
+    assert(starts === 1 && response.ok && body.agent_id === 'session-id' && body.state === 'starting',
+      'Return the session ID and status from a single ephemeral start');
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -368,7 +372,7 @@ async function withMockedSessionStop(
   run: () => Promise<void>,
 ) {
   const sessionsPrototype = Object.getPrototypeOf(
-    new AgoraClient({ area: Area.US, appId: 'x', appCertificate: 'y' }).sessions,
+    new AgoraClient({ appId: 'x', appCertificate: 'y' }).sessions,
   ) as SessionsApi;
   const originalStop = sessionsPrototype.stop;
   sessionsPrototype.stop = stop as SessionsApi['stop'];

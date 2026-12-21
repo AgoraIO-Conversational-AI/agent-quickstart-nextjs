@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       agent_id: sessionId,
       create_ts: Math.floor(Date.now() / 1000),
-      state: 'RUNNING',
+      state: session.status,
     } as AgentResponse);
   } catch (error) {
     console.error('Error starting conversation:', error);

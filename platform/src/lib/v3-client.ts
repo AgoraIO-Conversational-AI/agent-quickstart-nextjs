@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import {
   AgoraClient,
-  Area,
   V3ConfigurationError,
 } from "agora-agents";
 
@@ -18,7 +17,7 @@ function requiredEnv(name: string, value = process.env[name]): string {
 
 /**
  * Low-level v3 client for the selected project, using Basic auth.
- * The SDK reads AGORA_AGENTS_V3_BASE_URL (default https://preview.ai.agora.io);
+ * The SDK reads AGORA_AGENTS_V3_BASE_URL (default https://agents.api.agora.io);
  * a blank value counts as unset.
  */
 export async function getV3Client(): Promise<AgoraClient> {
@@ -27,7 +26,6 @@ export async function getV3Client(): Promise<AgoraClient> {
     (await getProjectAppId()) || process.env.AGORA_APP_ID,
   );
   return new AgoraClient({
-    area: Area.US,
     appId,
     customerId: requiredEnv("AGORA_CUSTOMER_ID"),
     customerSecret: requiredEnv("AGORA_CUSTOMER_SECRET"),

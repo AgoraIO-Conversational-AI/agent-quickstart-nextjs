@@ -126,7 +126,7 @@ export function StudioCallPanel({
             </CardDescription>
           </div>
           <Badge variant={final ? "muted" : "success"} className="capitalize">
-            {(detail?.status || "STARTING").toLowerCase()}
+            {(detail?.status || "starting").toLowerCase()}
           </Badge>
         </div>
       </CardHeader>

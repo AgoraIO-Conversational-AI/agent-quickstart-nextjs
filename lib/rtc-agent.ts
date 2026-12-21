@@ -1,7 +1,6 @@
 import {
   AgoraClient,
   Agent,
-  Area,
   DeepgramSTT,
   // ElevenLabsTTS,
   MiniMaxTTS,
@@ -46,7 +45,6 @@ function requireEnv(name: string): string {
 
 export function createClient() {
   return new AgoraClient({
-    area: Area.US,
     appId: requireEnv('NEXT_PUBLIC_AGORA_APP_ID'),
     appCertificate: requireEnv('NEXT_AGORA_APP_CERTIFICATE'),
   });
@@ -83,7 +81,7 @@ export function buildAgent(client: AgoraClient) {
         params: {
           max_tokens: 1024,
           temperature: 0.7,
-          top_p: 0.95,
+          top_p: 0.9,
         },
       }),
       // BYOK: uncomment the following block and set NEXT_LLM_API_KEY and NEXT_LLM_URL
@@ -95,12 +93,12 @@ export function buildAgent(client: AgoraClient) {
       //   maxHistory: 50,
       //   maxTokens: 1024,
       //   temperature: 0.7,
-      //   topP: 0.95,
+      //   topP: 0.9,
       // }),
     )
     .withTts(
       new MiniMaxTTS({
-        model: 'speech_2_6_turbo',
+        model: 'speech-2.6-turbo',
         voiceId: 'English_captivating_female1',
       }),
       // BYOK — ElevenLabs (set NEXT_ELEVENLABS_API_KEY; optional NEXT_ELEVENLABS_VOICE_ID)
