@@ -207,6 +207,7 @@ Before finishing a change:
 
 ### General rules
 
+- Open v2 changes against `v2` and v3 changes against `v3` (or `main` once v3 is merged there). CI rejects a PR whose SDK version doesn't match its base branch.
 - **No AI tool names** — never mention claude, cursor, copilot, cody, aider, gemini, codex, chatgpt, or gpt-3/4 in commit messages or PR descriptions.
 - **No Co-Authored-By trailers** — omit AI attribution lines.
 - **No `--no-verify`** — let git hooks run normally.
