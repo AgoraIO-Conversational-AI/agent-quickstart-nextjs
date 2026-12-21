@@ -100,7 +100,7 @@ export function buildAgent(client: AgoraClient) {
     )
     .withTts(
       new MiniMaxTTS({
-        model: 'speech_2_6_turbo',
+        model: 'speech-2.6-turbo',
         voiceId: 'English_captivating_female1',
       }),
       // BYOK — ElevenLabs (set NEXT_ELEVENLABS_API_KEY; optional NEXT_ELEVENLABS_VOICE_ID)

@@ -1,6 +1,6 @@
 "use client";
 
-import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, type ProviderConfigValues } from "@/components/provider-config-fields";
+import { buildProviderParams, credentialFieldName, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, type ProviderConfigValues } from "@/components/provider-config-fields";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -135,11 +135,13 @@ function secretReferences(sets: SecretSetSummary[]): string[] {
 }
 
 function credentialFromChoice(
+  kind: ProviderKind,
+  vendor: string,
   choice: string,
 ): Record<string, unknown> | undefined {
   if (choice === KEEP_CREDENTIAL) return undefined;
   if (choice === MANAGED_CREDENTIAL) return { mode: "managed" };
-  return { mode: "byok", fields: { api_key: choice } };
+  return { mode: "byok", fields: { [credentialFieldName(kind, vendor)]: choice } };
 }
 
 function choiceFromCredential(value: unknown): string {
@@ -198,7 +200,7 @@ const LLM_VENDORS = alphabetizeProviders([
   { value: "custom", label: "Custom · OpenAI compatible" },
   { value: "dify", label: "Dify" },
   { value: "gemini", label: "Google Gemini" },
-  { value: "google", label: "Google Vertex AI" },
+  { value: "vertexai", label: "Google Vertex AI" },
   { value: "groq", label: "Groq" },
   { value: "openai", label: "OpenAI" },
   { value: "xai", label: "xAI · Grok" },
@@ -207,7 +209,7 @@ const LLM_VENDORS = alphabetizeProviders([
 const LLM_STYLES: Record<string, string> = {
   azure: "openai",
   gemini: "gemini",
-  google: "gemini",
+  vertexai: "gemini",
   anthropic: "anthropic",
   amazon: "bedrock",
   dify: "dify",
@@ -946,10 +948,12 @@ export function AgentStudioPanel({
     if (Object.keys(llmParams).length > 0) llm.params = llmParams;
 
     const withCredential = (
+      kind: ProviderKind,
+      vendor: string,
       config: Record<string, unknown>,
       choice: string,
     ) => {
-      const credential = credentialFromChoice(choice);
+      const credential = credentialFromChoice(kind, vendor, choice);
       return credential ? { ...config, credential } : config;
     };
 
@@ -981,6 +985,8 @@ export function AgentStudioPanel({
                 credential: { mode: "managed" },
               }
             : withCredential(
+                "asr",
+                asrVendor,
                 {
                   vendor: asrVendor,
                   language: asrLanguage.trim(),
@@ -988,8 +994,8 @@ export function AgentStudioPanel({
                 },
                 asrCredential,
               ),
-        llm: withCredential(llm, llmCredential),
-        tts: withCredential(tts, ttsCredential),
+        llm: withCredential("llm", llmVendor, llm, llmCredential),
+        tts: withCredential("tts", ttsVendor, tts, ttsCredential),
         turn_detection: {
           start_of_speech: { type: "vad", prefix_padding_ms: 800 },
           end_of_speech: { type: "vad", silence_duration_ms: 480 },

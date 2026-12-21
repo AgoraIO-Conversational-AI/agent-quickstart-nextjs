@@ -41,7 +41,7 @@ const agent = new Agent({
     params: { max_tokens: 1024, temperature: 0.7, top_p: 0.95 },
   }))
   .withTts(new MiniMaxTTS({
-    model: 'speech_2_6_turbo',
+    model: 'speech-2.6-turbo',
     voiceId: 'English_captivating_female1',
   }));
 ```
