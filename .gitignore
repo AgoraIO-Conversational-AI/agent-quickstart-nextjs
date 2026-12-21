@@ -137,3 +137,6 @@ dist
 .pnpm-store/
 
 .DS_Store
+
+# Local Agora project settings
+/.agora/
