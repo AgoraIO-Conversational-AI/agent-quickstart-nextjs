@@ -1,12 +1,13 @@
 name: sdk-version
 
 # Checks that a PR's agora-agents SDK major matches its base branch.
-# pull_request_target runs this from the base branch's copy, so it also runs
-# when the PR has merge conflicts, and reruns when the base branch changes.
-# It has a write token, so it never checks out or runs PR code: it reads the
-# dependency files as plain text through the API.
+# Runs on pull_request, so from the PR's merge commit, and reruns when the
+# base branch changes. GitHub does not run pull_request workflows while a PR
+# has merge conflicts, so the check only appears once they are resolved. It
+# never checks out or runs PR code: it reads the dependency files as plain
+# text through the API.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
@@ -50,14 +51,14 @@ jobs:
         env:
           # The PR's target branch, never the source branch name.
           BASE: ${{ github.event.pull_request.base.ref }}
-          # This workflow runs from the target branch's copy of this file
-          # (pull_request_target), so each branch declares the SDK major it
-          # requires. This is the v3 line's copy. Once v3 is merged into main,
-          # main's copy says v3 too.
-          EXPECTS: v3
         run: |
+          # main becomes v3 at release; v2 changes belong on v2.
+          case "$BASE" in
+            v2) expected=v2 ;;
+            v3|main) expected=v3 ;;
+            *) echo "No SDK version rule for base branch $BASE; skipping."; exit 0 ;;
+          esac
           cd "$RUNNER_TEMP/pr"
-          expected="$EXPECTS"
           # Major of one version: 2.21.0 -> 2, 3.0.0b1 -> 3.
           major() { m=${1#v}; m=${m%%[!0-9]*}; echo "${m:-?}"; }
           # The single major a version spec allows, or "range" when it allows
@@ -133,7 +134,7 @@ jobs:
       # Posts the failure as a PR comment (updated on later failing pushes).
       # When a later run passes, posts a follow-up and marks the failure
       # comment as resolved (collapsed, kept in history). It never closes or
-      # retargets the PR.
+      # retargets the PR. Fork PRs get a read-only token, so this may not post.
       - name: Comment on the PR
         if: always() && steps.check.outcome != 'skipped'
         continue-on-error: true
@@ -144,6 +145,7 @@ jobs:
           OUTCOME: ${{ steps.check.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          case "$BASE" in v2|v3|main) ;; *) exit 0 ;; esac
           marker='<!-- sdk-version-check -->'
           # Failure comments from this check that are not resolved yet: "<node id> <database id>".
           open=$(gh api graphql -F n="$PR" -f o="${GITHUB_REPOSITORY%/*}" -f r="${GITHUB_REPOSITORY#*/}" -f query='
