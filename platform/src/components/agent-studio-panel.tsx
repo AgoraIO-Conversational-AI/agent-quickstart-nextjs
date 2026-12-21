@@ -37,7 +37,12 @@ import { Label } from "@/components/ui/label";
 import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
-import { credentialFieldName, llmVendorFromSaved } from "@/lib/agent-config.mjs";
+import {
+  agentUpdatePatch,
+  credentialFieldName,
+  llmVendorFromSaved,
+  withoutEndpoints,
+} from "@/lib/agent-config.mjs";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -227,25 +232,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// JSON merge patch from the loaded agent to the edited one: keys that were
-// removed become null. Write-only credentials are never cleared implicitly.
-function mergePatch(
-  previous: unknown,
-  next: Record<string, unknown>,
-): Record<string, unknown> {
-  const patch: Record<string, unknown> = { ...next };
-  if (!isRecord(previous)) return patch;
-  for (const [key, value] of Object.entries(previous)) {
-    if (key === "credential") continue;
-    const nextValue = next[key];
-    if (!(key in next)) {
-      if (value !== null && value !== undefined) patch[key] = null;
-    } else if (isRecord(value) && isRecord(nextValue)) {
-      patch[key] = mergePatch(value, nextValue);
-    }
-  }
-  return patch;
-}
+// Defaults for new agents. The form does not show these, so updates leave them alone.
+const SPEECH_DEFAULTS = {
+  turn_detection: {
+    start_of_speech: { type: "vad", prefix_padding_ms: 800 },
+    end_of_speech: { type: "vad", silence_duration_ms: 480 },
+    interruption: { mode: "start_of_speech" },
+  },
+  silence_config: {
+    enabled: true,
+    action: "think",
+    content: "politely ask if the user is still online",
+    timeout_ms: 10000,
+  },
+};
 
 const DEFAULT_VARIABLES = {
   call_outcome: {
@@ -446,8 +446,11 @@ export function AgentStudioPanel({
   const [agentFormDirty, setAgentFormDirty] = useState(false);
   const [agentActionsAtRest, setAgentActionsAtRest] = useState(false);
   const agentActionsAnchorRef = useRef<HTMLDivElement | null>(null);
-  // The saved agent as last loaded; updates are sent as a merge patch against it.
+  // The saved agent as last loaded, and the form body it produced before any edit.
+  // Updates send only the difference between that body and the edited form.
   const loadedAgentRef = useRef<Record<string, unknown> | null>(null);
+  const loadedFormRef = useRef<Record<string, unknown> | null>(null);
+  const [loadedAgentVersion, setLoadedAgentVersion] = useState(0);
   const [savingCampaign, setSavingCampaign] = useState(false);
   const [campaignActionId, setCampaignActionId] = useState("");
   const [testAgentPickerOpen, setTestAgentPickerOpen] = useState(false);
@@ -669,6 +672,7 @@ export function AgentStudioPanel({
 
   const resetAgentDetailsState = useCallback((blank = false) => {
     loadedAgentRef.current = null;
+    loadedFormRef.current = null;
     setAgentName(blank ? "" : "Outbound concierge");
     setSystemPrompt(
       blank
@@ -708,6 +712,8 @@ export function AgentStudioPanel({
         variables: detail.variables ?? null,
         pipeline: detail.pipeline ?? null,
       };
+      loadedFormRef.current = null;
+      setLoadedAgentVersion((version) => version + 1);
       setAgentName(name);
       setSystemPrompt(detail.instructions || "");
       setGreetingMessage(detail.greeting?.text || "");
@@ -716,13 +722,18 @@ export function AgentStudioPanel({
       if (!isRecord(pipeline)) return;
 
       const asr = nestedRecord(pipeline, ["asr"]);
-      setAsrVendor(nestedString(asr, ["vendor"]) || "ares");
+      const configuredAsrVendor = nestedString(asr, ["vendor"]) || "ares";
+      const loadedAsrParams = nestedRecord(asr, ["params"]);
+      setAsrVendor(configuredAsrVendor);
       setAsrLanguage(
         nestedString(asr, ["language"]) ||
           nestedString(asr, ["params", "language"]) ||
           "en-US",
       );
-      setAsrParamsJson(providerParamsJson(nestedRecord(asr, ["params"])));
+      setAsrParamsJson(providerParamsJson(loadedAsrParams));
+      setAsrProviderValues(
+        providerValuesFromParams("asr", configuredAsrVendor, loadedAsrParams),
+      );
       setAsrCredential(choiceFromCredential(asr.credential));
 
       const llm = nestedRecord(pipeline, ["llm"]);
@@ -735,8 +746,13 @@ export function AgentStudioPanel({
       setLlmCredential(choiceFromCredential(llm.credential));
 
       const tts = nestedRecord(pipeline, ["tts"]);
-      setTtsVendor(nestedString(tts, ["vendor"]) || "minimax");
-      setTtsParamsJson(providerParamsJson(nestedRecord(tts, ["params"])));
+      const configuredTtsVendor = nestedString(tts, ["vendor"]) || "minimax";
+      const loadedTtsParams = nestedRecord(tts, ["params"]);
+      setTtsVendor(configuredTtsVendor);
+      setTtsParamsJson(providerParamsJson(loadedTtsParams));
+      setTtsProviderValues(
+        providerValuesFromParams("tts", configuredTtsVendor, loadedTtsParams),
+      );
       setTtsModel(
         nestedString(tts, ["params", "model"]) ||
           nestedString(tts, ["params", "model_id"]),
@@ -766,7 +782,15 @@ export function AgentStudioPanel({
     let cancelled = false;
     void v3Fetch<AgentSummary>(`agents/${encodeURIComponent(selectedAgentId)}`)
       .then((detail) => {
-        if (!cancelled) applyAgentDetails(detail);
+        if (cancelled) return;
+        applyAgentDetails(detail);
+        if (detail.pipeline?.mode === "realtime") {
+          setNotice({
+            kind: "warning",
+            message:
+              "This agent uses a realtime (speech-to-speech) pipeline. The studio edits cascaded pipelines, so changing its ASR, LLM or TTS settings here switches it to cascaded.",
+          });
+        }
       })
       .catch((error) => {
         if (!cancelled) {
@@ -938,20 +962,23 @@ export function AgentStudioPanel({
     }
   }
 
-  function buildAgentBody(): Record<string, unknown> {
+  function buildAgentBody({ validate = true } = {}): Record<string, unknown> & {
+    pipeline: Record<string, unknown>;
+  } {
     const usable = (choice: string) =>
       Boolean(choice) && (choice !== KEEP_CREDENTIAL || Boolean(selectedAgentId));
     if (
-      !usable(llmCredential) ||
-      (asrVendor !== "ares" && !usable(asrCredential)) ||
-      !usable(ttsCredential)
+      validate &&
+      (!usable(llmCredential) ||
+        (asrVendor !== "ares" && !usable(asrCredential)) ||
+        !usable(ttsCredential))
     ) {
       throw new Error(
         "Choose Agora managed or a stored secret for every provider.",
       );
     }
 
-    if (ttsVendor === "humeai") {
+    if (validate && ttsVendor === "humeai") {
       throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
     }
 
@@ -965,39 +992,28 @@ export function AgentStudioPanel({
       throw new Error("Variables must be a JSON object.");
     }
 
-    let asrParams = parseProviderParams(asrParamsJson, "ASR");
-    let ttsParams = parseProviderParams(ttsParamsJson, "TTS");
-    const documentedAsrParams = buildProviderParams(
+    // Start from the loaded params so provider settings without a field are kept.
+    const asrParams = buildProviderParams(
       "asr",
       asrVendor,
       asrProviderValues,
       asrLanguage,
+      parseProviderParams(asrParamsJson, "ASR"),
     );
-    const llmConfig = buildProviderParams(
-      "llm",
-      llmVendor,
-      llmProviderValues,
-    );
-    const documentedTtsParams = buildProviderParams(
+    if (asrVendor === "deepgram" && !("model" in asrParams)) {
+      asrParams.model = "nova-3";
+    }
+    const llmConfig = buildProviderParams("llm", llmVendor, llmProviderValues);
+    const ttsParams = buildProviderParams(
       "tts",
       ttsVendor,
       ttsProviderValues,
+      undefined,
+      parseProviderParams(ttsParamsJson, "TTS"),
     );
-    asrParams = {
-      ...asrParams,
-      ...documentedAsrParams,
-      ...(asrVendor === "deepgram" &&
-      !("model" in documentedAsrParams)
-        ? { model: "nova-3" }
-        : {}),
-    };
-    ttsParams = {
-      ...ttsParams,
-      ...documentedTtsParams,
-      ...(Object.keys(documentedTtsParams).length === 0 && ttsModel.trim()
-        ? { model: ttsModel.trim() }
-        : {}),
-    };
+    if (Object.keys(ttsParams).length === 0 && ttsModel.trim()) {
+      ttsParams.model = ttsModel.trim();
+    }
 
     // v3 LLM input has typed url/model/style/headers/params; vendor extras go in params.
     const llmParams: Record<string, unknown> = isRecord(llmConfig.params)
@@ -1027,19 +1043,11 @@ export function AgentStudioPanel({
       choice: string,
     ) => {
       const credential = credentialFromChoice(kind, config.vendor, choice);
-      if (choice !== MANAGED_CREDENTIAL) {
-        return credential ? { ...config, credential } : config;
-      }
-      // v3 accepts a custom endpoint only with your own provider key.
-      const managed: Record<string, unknown> = { ...config, credential };
-      delete managed.url;
-      if (isRecord(managed.params)) {
-        const params = { ...managed.params };
-        delete params.url;
-        delete params.base_url;
-        managed.params = params;
-      }
-      return managed;
+      if (!credential) return config;
+      return {
+        ...(choice === MANAGED_CREDENTIAL ? withoutEndpoints(config) : config),
+        credential,
+      };
     };
 
     const greeting = greetingMessage.trim();
@@ -1072,20 +1080,16 @@ export function AgentStudioPanel({
           { vendor: ttsVendor, params: ttsParams },
           ttsCredential,
         ),
-        turn_detection: {
-          start_of_speech: { type: "vad", prefix_padding_ms: 800 },
-          end_of_speech: { type: "vad", silence_duration_ms: 480 },
-          interruption: { mode: "start_of_speech" },
-        },
-        silence_config: {
-          enabled: true,
-          action: "think",
-          content: "politely ask if the user is still online",
-          timeout_ms: 10000,
-        },
       },
     };
   }
+
+  useEffect(() => {
+    if (!loadedAgentRef.current) return;
+    loadedFormRef.current = buildAgentBody({ validate: false });
+    // Snapshot the form once per load, not on every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedAgentVersion]);
 
   async function saveAgent(event: FormEvent) {
     event.preventDefault();
@@ -1096,7 +1100,7 @@ export function AgentStudioPanel({
       return;
     }
 
-    let body: Record<string, unknown>;
+    let body: ReturnType<typeof buildAgentBody>;
     try {
       body = buildAgentBody();
     } catch (error) {
@@ -1109,6 +1113,7 @@ export function AgentStudioPanel({
       return;
     }
     if (body.greeting === null) delete body.greeting;
+    body.pipeline = { ...body.pipeline, ...SPEECH_DEFAULTS };
 
     setSavingAgent(true);
     try {
@@ -1143,7 +1148,20 @@ export function AgentStudioPanel({
     setSavingAgent(true);
     setNotice(null);
     try {
-      const patch = mergePatch(loadedAgentRef.current, buildAgentBody());
+      if (!loadedAgentRef.current || !loadedFormRef.current) {
+        throw new Error("The agent has not finished loading. Reload the page and try again.");
+      }
+      const patch = agentUpdatePatch({
+        saved: loadedAgentRef.current,
+        baseline: loadedFormRef.current,
+        next: buildAgentBody(),
+        speechDefaults: SPEECH_DEFAULTS,
+      });
+      if (Object.keys(patch).length === 0) {
+        setAgentFormDirty(false);
+        setNotice({ kind: "success", placement, message: "No changes to save." });
+        return;
+      }
       const updated = await v3Fetch<AgentSummary>(
         `agents/${encodeURIComponent(selectedAgentId)}`,
         { method: "PATCH", body: JSON.stringify(patch) },

@@ -71,7 +71,24 @@ export const defaultProviderValues = (kind: Kind, vendor: string): ProviderConfi
 function getNested(source: Record<string, unknown>, path: string) { return path.split(".").reduce<unknown>((value, key) => typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined, source); }
 export function providerValuesFromParams(kind: Kind, vendor: string, params: Record<string, unknown>) { const values = defaultProviderValues(kind, vendor); fieldsFor(kind, vendor).forEach((field) => { const value = getNested(params, field.path); if (typeof value === "string" || typeof value === "boolean") values[field.path] = value; else if (typeof value === "number") values[field.path] = String(value); else if (Array.isArray(value)) values[field.path] = value.join(", "); }); return values; }
 function setNested(target: Record<string, unknown>, path: string, value: unknown) { const keys = path.split("."); let cursor = target; keys.forEach((key, index) => { if (index === keys.length - 1) cursor[key] = value; else { if (typeof cursor[key] !== "object" || cursor[key] === null) cursor[key] = {}; cursor = cursor[key] as Record<string, unknown>; } }); }
-export function buildProviderParams(kind: Kind, vendor: string, values: ProviderConfigValues, language?: string) { const params: Record<string, unknown> = {}; fieldsFor(kind, vendor).forEach((field) => { const value = values[field.path]; if (value === "" || value === undefined) return; const parsed = field.type === "number" || field.type === "select" && /^\d+(\.\d+)?$/.test(String(value)) ? Number(value) : field.type === "csv" ? String(value).split(",").map((item) => item.trim()).filter(Boolean) : value; setNested(params, field.path, parsed); }); if (kind === "asr" && languagePaths[vendor] && language?.trim()) setNested(params, languagePaths[vendor], language.trim()); return params; }
+function deleteNested(target: Record<string, unknown>, path: string) { const keys = path.split("."); const last = keys.pop() as string; const parent = keys.length ? getNested(target, keys.join(".")) : target; if (typeof parent === "object" && parent !== null) delete (parent as Record<string, unknown>)[last]; }
+/** Write the form values over `base`; a field the user emptied is removed from it. */
+export function buildProviderParams(kind: Kind, vendor: string, values: ProviderConfigValues, language?: string, base: Record<string, unknown> = {}) {
+  const params = structuredClone(base);
+  for (const field of fieldsFor(kind, vendor)) {
+    const value = values[field.path];
+    if (value === undefined) continue;
+    if (value === "") {
+      deleteNested(params, field.path);
+      continue;
+    }
+    const numeric = field.type === "number" || (field.type === "select" && /^\d+(\.\d+)?$/.test(String(value)));
+    const items = field.type === "csv" ? String(value).split(",").map((item) => item.trim()).filter(Boolean) : undefined;
+    setNested(params, field.path, items ?? (numeric ? Number(value) : value));
+  }
+  if (kind === "asr" && languagePaths[vendor] && language?.trim()) setNested(params, languagePaths[vendor], language.trim());
+  return params;
+}
 
 function VoiceField({
   id,

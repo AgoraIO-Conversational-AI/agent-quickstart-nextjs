@@ -7,10 +7,11 @@
 - Agent detail may omit the documented `state`. The demo treats agents returned by the Studio list API as live resources.
 - The demo does not request version history or use the versions-list response to determine whether an agent can serve traffic.
 - The internal design describes `/draft` routes, but the deployed API returns `404` for them. This demo creates and updates complete live agent configurations through the public agent routes.
-- Publishing replaces complete nested provider blocks.
 - Duplicating is a create operation, not an update: fetch detail, clear the agent ID, then reuse the create form and POST path.
 - Agent deletion is irreversible and removes immutable version history. Re-read campaigns immediately before deletion and block while any `scheduled` or `running` campaign references the agent.
-- v3 agent PATCH is a JSON merge patch: send `null` to clear a field, and never null a `credential` object you did not change, because its secret values cannot be read back.
+- v3 agent PATCH is a JSON merge patch: send `null` to clear a field, and never null a `credential` object you did not change, because its secret values cannot be read back. `agentUpdatePatch` in `src/lib/agent-config.mjs` sends only what changed in the form, so settings the form does not show (tools, MCP servers, turn detection) keep their saved values. It never sends the read-only `pipeline.tts.model` or a null `pipeline`.
+- Changing a stage's vendor clears the old provider's params, endpoint, headers and credential field. Changing to Agora managed clears a saved custom endpoint, because v3 accepts one only with your own key.
+- The form edits cascaded pipelines only. A realtime agent shows a warning, and editing its ASR, LLM or TTS settings switches it to cascaded. Renaming it does not.
 - BYOK credential field names are vendor-specific. `credentialFieldName` in `src/lib/agent-config.mjs` maps them; most are `api_key`. The form offers one secret per stage, so providers that need two fields (Amazon ASR and TTS) cannot use your own key here.
 - Hume AI TTS (`humeai`) is retired and v3 rejects it. An agent that still uses it loads, but the user must pick another TTS vendor before saving.
 - Session `analysis` is filled in after the call ends and may be omitted; its absence is not an error. v3 has no recording API, and it returns conversation history only while a session runs. This demo shows neither.

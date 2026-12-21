@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { credentialFieldName, llmVendorFromSaved } from "../src/lib/agent-config.mjs";
+import {
+  agentUpdatePatch,
+  credentialFieldName,
+  diffAgentPatch,
+  llmVendorFromSaved,
+  withoutEndpoints,
+} from "../src/lib/agent-config.mjs";
 
 test("own-key credentials use each provider's field name", () => {
   for (const [stage, vendor, field] of [
@@ -41,4 +47,167 @@ test("Hume AI TTS is only mentioned to explain that it is gone", async () => {
   const panel = await readFile(`${root}components/agent-studio-panel.tsx`, "utf8");
   assert.doesNotMatch(panel, /value: "humeai"/);
   assert.match(panel, /Hume AI TTS is no longer supported\. Select another TTS vendor\./);
+});
+
+const speechDefaults = {
+  turn_detection: { start_of_speech: { type: "vad", prefix_padding_ms: 800 } },
+  silence_config: { enabled: true, action: "think", content: "still there?", timeout_ms: 10000 },
+};
+const managed = { mode: "managed" };
+const ownKey = (field, reference = "$secrets.providers.key") => ({
+  mode: "byok",
+  fields: { [field]: reference },
+});
+// The form body for a saved agent: no tools, MCP servers, turn detection or other hidden settings.
+const form = (stages = {}) => ({
+  agent_name: "Support",
+  instructions: "Be concise.",
+  greeting: { mode: "text", text: "Hello" },
+  variables: { outcome: { type: "str", extract: true, required: true, description: "Outcome" } },
+  pipeline: {
+    mode: "cascaded",
+    asr: { vendor: "ares", language: "en-US", credential: managed },
+    llm: { vendor: "openai", params: { model: "gpt-4o-mini" }, max_history: 10, credential: managed },
+    tts: { vendor: "minimax", params: { voice_setting: { voice_id: "v", speed: 1 } }, credential: managed },
+    ...stages,
+  },
+});
+const savedAgent = (stages = {}) => {
+  const body = form(stages);
+  return {
+    ...body,
+    messages: [{ role: "user", content: "Hi" }],
+    pipeline: {
+      ...body.pipeline,
+      llm: { tools: [{ name: "lookup" }], mcp_servers: [{ name: "crm" }], ...body.pipeline.llm },
+      tts: { model: "speech-2.8-turbo", ...body.pipeline.tts },
+      turn_detection: { speech_threshold: 0.7 },
+    },
+  };
+};
+const update = (saved, baseline, next) => agentUpdatePatch({ saved, baseline, next, speechDefaults });
+const without = (stage, ...keys) =>
+  Object.fromEntries(Object.entries(stage).filter(([key]) => !keys.includes(key)));
+const keep = (stage) => without(stage, "credential");
+
+test("an update holds only what changed", () => {
+  const saved = savedAgent();
+  assert.deepEqual(update(saved, form(), form()), {});
+  assert.deepEqual(update(saved, form(), { ...form(), agent_name: "Billing" }), { agent_name: "Billing" });
+  const llm = { ...form().pipeline.llm, params: { model: "gpt-4.1" } };
+  assert.deepEqual(update(saved, form(), form({ llm })), {
+    pipeline: { llm: { params: { model: "gpt-4.1" } } },
+  });
+  const tts = { ...form().pipeline.tts, params: { voice_setting: { voice_id: "w", speed: 1 } } };
+  assert.deepEqual(update(saved, form(), form({ tts })), {
+    pipeline: { tts: { params: { voice_setting: { voice_id: "w" } } } },
+  });
+  // A null pipeline is rejected by the API, so it is left out.
+  assert.deepEqual(update(saved, form(), { ...form(), pipeline: null }), {});
+});
+
+test("removed values become null and variable flags become false", () => {
+  assert.deepEqual(
+    diffAgentPatch(form(), { ...form(), greeting: null, variables: { outcome: { type: "str", description: "Outcome" } } }),
+    { greeting: null, variables: { outcome: { extract: false, required: false } } },
+  );
+  assert.deepEqual(diffAgentPatch(form(), { ...form(), variables: {} }), { variables: { outcome: null } });
+  // `credential` is only special on a pipeline stage.
+  assert.deepEqual(diffAgentPatch({ variables: { credential: { type: "str" } } }, { variables: {} }), {
+    variables: { credential: null },
+  });
+});
+
+test("a kept own key is never sent or cleared, and a new one is sent whole", () => {
+  const stage = { vendor: "deepgram", language: "en-US", params: {} };
+  const saved = savedAgent({ asr: { ...stage, credential: { mode: "byok" } } });
+  const baseline = form({ asr: stage });
+  assert.deepEqual(update(saved, baseline, { ...baseline, agent_name: "B" }), { agent_name: "B" });
+  assert.deepEqual(update(saved, baseline, form({ asr: { ...stage, credential: ownKey("api_key") } })), {
+    pipeline: { asr: { credential: ownKey("api_key") } },
+  });
+});
+
+test("switching to managed credentials clears the saved endpoint", () => {
+  const url = "https://llm.example.com/v1";
+  const llm = { ...form().pipeline.llm, url, credential: { mode: "byok" } };
+  const patch = update(savedAgent({ llm }), form({ llm: keep(llm) }), form());
+  assert.deepEqual(patch, { pipeline: { llm: { url: null, credential: managed } } });
+
+  // The TTS form does not show the stage URL, but it still has to go.
+  const tts = { ...form().pipeline.tts, url, params: { base_url: url, voice: "a" }, credential: { mode: "byok" } };
+  const shown = without(tts, "credential", "url");
+  assert.deepEqual(
+    update(savedAgent({ tts }), form({ tts: shown }), form({ tts: { ...withoutEndpoints(shown), credential: managed } })),
+    { pipeline: { tts: { url: null, params: { base_url: null }, credential: managed } } },
+  );
+  assert.deepEqual(withoutEndpoints({ vendor: "x", url, params: { url, uri: url, ws_url: url, base_url: url, model: "m" } }), {
+    vendor: "x",
+    params: { model: "m" },
+  });
+});
+
+test("changing the vendor clears the old provider's settings but keeps tools", () => {
+  const llm = {
+    vendor: "openai",
+    url: "https://api.openai.com/v1/chat/completions",
+    model: "gpt-4o-mini",
+    params: { model: "gpt-4o-mini", reasoning_effort: "low" },
+    credential: { mode: "byok" },
+  };
+  const next = { vendor: "gemini", style: "gemini", url: "https://g.example.com", params: { model: "g" }, credential: ownKey("api_key") };
+  const shown = without(llm, "credential", "model");
+  const patch = update(savedAgent({ llm }), form({ llm: { ...shown, params: { model: "gpt-4o-mini" } } }), form({ llm: next }));
+  assert.deepEqual(patch.pipeline.llm, {
+    vendor: "gemini",
+    style: "gemini",
+    url: "https://g.example.com",
+    model: null,
+    params: { model: "g", reasoning_effort: null },
+    headers: null,
+    credential: ownKey("api_key"),
+  });
+
+  const tts = { vendor: "elevenlabs", params: { voice_id: "a" }, credential: { mode: "byok" } };
+  const openai = { vendor: "openai", params: { voice: "coral" }, credential: ownKey("api_key") };
+  assert.deepEqual(update(savedAgent({ tts }), form({ tts: keep(tts) }), form({ tts: openai })).pipeline.tts, {
+    vendor: "openai",
+    params: { voice: "coral", voice_id: null },
+    headers: null,
+    // The API accepts exactly the new provider's field, so the old one is removed.
+    credential: { mode: "byok", fields: { api_key: "$secrets.providers.key", key: null } },
+  });
+});
+
+test("choosing a key again replaces one stored under the wrong field name", () => {
+  const tts = { ...form().pipeline.tts, credential: { mode: "byok" } };
+  const patch = update(savedAgent({ tts }), form({ tts: keep(tts) }), form({ tts: { ...tts, credential: ownKey("key") } }));
+  assert.deepEqual(patch.pipeline.tts.credential.fields, { api_key: null, key: "$secrets.providers.key" });
+});
+
+test("an edited LLM saved as `google` moves to `vertexai`", () => {
+  const llm = { vendor: "google", style: "gemini", url: "https://v.example.com", params: { model: "a" }, credential: { mode: "byok" } };
+  const shown = { ...keep(llm), vendor: "vertexai" };
+  const saved = savedAgent({ llm });
+  assert.deepEqual(update(saved, form({ llm: shown }), form({ llm: shown })), {});
+  assert.deepEqual(update(saved, form({ llm: shown }), form({ llm: { ...shown, params: { model: "b" } } })), {
+    pipeline: { llm: { vendor: "vertexai", params: { model: "b" } } },
+  });
+});
+
+test("a realtime agent switches to cascaded only when its pipeline is edited", () => {
+  const saved = {
+    ...form(),
+    pipeline: {
+      mode: "realtime",
+      mllm: { vendor: "openai", credential: { mode: "byok" } },
+      turn_detection: { type: "server_vad", threshold: 0.5 },
+      avatar: { vendor: "anam" },
+    },
+  };
+  assert.deepEqual(update(saved, form(), { ...form(), agent_name: "B" }), { agent_name: "B" });
+  const next = form({ llm: { ...form().pipeline.llm, max_history: 20 } });
+  assert.deepEqual(update(saved, form(), next), { pipeline: { ...next.pipeline, ...speechDefaults } });
+  const silent = { ...saved, pipeline: { ...saved.pipeline, silence_config: { enabled: false } } };
+  assert.equal("silence_config" in update(silent, form(), next).pipeline, false);
 });
