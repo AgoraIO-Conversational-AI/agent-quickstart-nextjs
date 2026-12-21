@@ -109,9 +109,11 @@ function VoiceField({
   );
 }
 
-export function ProviderConfigFields({ kind, vendor, values, onChange, section, emptyLabel, afterModelField }: { kind: Kind; vendor: string; values: ProviderConfigValues; onChange: (values: ProviderConfigValues) => void; section?: "model" | "settings"; emptyLabel?: string; afterModelField?: ReactNode }) {
+export function ProviderConfigFields({ kind, vendor, values, onChange, section, emptyLabel, afterModelField, managed }: { kind: Kind; vendor: string; values: ProviderConfigValues; onChange: (values: ProviderConfigValues) => void; section?: "model" | "settings"; emptyLabel?: string; afterModelField?: ReactNode; managed?: boolean }) {
   const fields = fieldsFor(kind, vendor).filter((field) =>
-    (!section || (section === "model" ? field.section === "model" : field.section !== "model")),
+    (!section || (section === "model" ? field.section === "model" : field.section !== "model")) &&
+    // Agora-managed credentials always use Agora's own endpoint.
+    !(managed && field.type === "url"),
   );
   if (!fields.length && emptyLabel) return <div className="space-y-2"><Label>Model</Label><p className="border-input bg-muted/20 rounded-md border px-3 py-2 text-sm text-muted-foreground">{emptyLabel}</p></div>;
   if (!fields.length) return <p className="text-muted-foreground text-sm">No additional provider settings.</p>;

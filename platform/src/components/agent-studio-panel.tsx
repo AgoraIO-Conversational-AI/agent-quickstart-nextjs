@@ -1017,7 +1017,19 @@ export function AgentStudioPanel({
       choice: string,
     ) => {
       const credential = credentialFromChoice(choice);
-      return credential ? { ...config, credential } : config;
+      if (choice !== MANAGED_CREDENTIAL) {
+        return credential ? { ...config, credential } : config;
+      }
+      // v3 accepts a custom endpoint only with your own provider key.
+      const managed: Record<string, unknown> = { ...config, credential };
+      delete managed.url;
+      if (isRecord(managed.params)) {
+        const params = { ...managed.params };
+        delete params.url;
+        delete params.base_url;
+        managed.params = params;
+      }
+      return managed;
     };
 
     const greeting = greetingMessage.trim();
@@ -2093,6 +2105,7 @@ export function AgentStudioPanel({
                           <div className="grid gap-4 sm:grid-cols-2">
                             <ProviderConfigFields
                               kind="asr"
+                              managed={asrCredential === MANAGED_CREDENTIAL}
                               vendor={asrVendor}
                               values={asrProviderValues}
                               onChange={setAsrProviderValues}
@@ -2107,6 +2120,7 @@ export function AgentStudioPanel({
                           <div className="grid gap-4 border-t border-border/70 pt-4">
                             <ProviderConfigFields
                               kind="asr"
+                              managed={asrCredential === MANAGED_CREDENTIAL}
                               vendor={asrVendor}
                               values={asrProviderValues}
                               onChange={setAsrProviderValues}
@@ -2118,6 +2132,7 @@ export function AgentStudioPanel({
                     ) : type === "llm" ? (
                       <ProviderConfigFields
                         kind="llm"
+                        managed={llmCredential === MANAGED_CREDENTIAL}
                         vendor={llmVendor}
                         values={llmProviderValues}
                         onChange={setLlmProviderValues}
@@ -2125,7 +2140,7 @@ export function AgentStudioPanel({
                       />
                     ) : (
                       <div className="space-y-4">
-                        <ProviderConfigFields kind="tts" vendor={ttsVendor} values={ttsProviderValues} onChange={setTtsProviderValues} />
+                        <ProviderConfigFields kind="tts" managed={ttsCredential === MANAGED_CREDENTIAL} vendor={ttsVendor} values={ttsProviderValues} onChange={setTtsProviderValues} />
                       </div>
                     );
                   return (
