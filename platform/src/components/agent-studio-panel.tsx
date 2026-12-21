@@ -326,6 +326,41 @@ function localDateTimePlusHours(value: string, hours: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+// Phone calls only: the API can end a call when the caller says goodbye.
+function HangUpOnGoodbyeField({
+  id,
+  checked,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex w-full items-start gap-3 text-left">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        aria-describedby={`${id}-help`}
+        className="mt-0.5 size-4"
+      />
+      <div className="space-y-1">
+        <label htmlFor={id} className="text-sm">
+          Hang up when the caller says goodbye
+        </label>
+        <p id={`${id}-help`} className="text-muted-foreground text-xs">
+          The agent ends the call when the caller says goodbye or asks to hang up.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function AgentStudioPanel({
   stage,
   onStageChange,
@@ -339,6 +374,8 @@ export function AgentStudioPanel({
   onTestDestinationChange,
   onTestCall,
   testCallLoading,
+  hangUpOnGoodbye,
+  onHangUpOnGoodbyeChange,
 }: {
   stage: StudioWorkflowStage;
   onStageChange: (stage: StudioWorkflowStage) => void;
@@ -356,6 +393,8 @@ export function AgentStudioPanel({
   onTestDestinationChange: (phoneNumber: string) => void;
   onTestCall: (event: FormEvent<HTMLFormElement>) => void;
   testCallLoading: boolean;
+  hangUpOnGoodbye: boolean;
+  onHangUpOnGoodbyeChange: (hangUp: boolean) => void;
 }) {
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const initialRefreshStartedRef = useRef(false);
@@ -1257,7 +1296,11 @@ export function AgentStudioPanel({
         body: JSON.stringify({
           name: campaignName.trim(),
           agent_id: selectedAgentId,
-          transport: { type: "telephony", from: [selectedPhoneNumberId] },
+          transport: {
+            type: "telephony",
+            from: [selectedPhoneNumberId],
+            call_policy: { end_call: { on_user_request: hangUpOnGoodbye } },
+          },
           contacts,
           schedule: startImmediately
             ? { mode: "immediate" }
@@ -2627,6 +2670,12 @@ export function AgentStudioPanel({
                   </a>
                 </div>
               </div>
+              <HangUpOnGoodbyeField
+                id="campaignHangUp"
+                checked={hangUpOnGoodbye}
+                disabled={savingCampaign}
+                onChange={onHangUpOnGoodbyeChange}
+              />
               <Button type="submit" size="lg" disabled={savingCampaign || !selectedAgentId || !selectedPhoneNumberId}>
                 {savingCampaign ? <Loader2 className="animate-spin" /> : startImmediately ? <Megaphone /> : <CalendarClock />}
                 Create campaign
@@ -2895,6 +2944,12 @@ export function AgentStudioPanel({
                 <p className="text-muted-foreground text-xs">
                   Enter an authorized international destination. It will be sent in E.164 format.
                 </p>
+                <HangUpOnGoodbyeField
+                  id="testCallHangUp"
+                  checked={hangUpOnGoodbye}
+                  disabled={testCallLoading}
+                  onChange={onHangUpOnGoodbyeChange}
+                />
               </div>
             </form>
             <Button

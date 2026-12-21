@@ -284,7 +284,10 @@ export function v3ErrorResponse(error) {
 export const CALL_INPUT_ERROR =
   "Expected an E.164 to number, a v3 agentId, and a registered phoneNumberId.";
 
-/** Validate the `/api/call` body; returns null when invalid. */
+/**
+ * Validate the `/api/call` body; returns null when invalid.
+ * `hangUpOnGoodbye` is optional and on by default.
+ */
 export function parseCallInput(body) {
   const input = typeof body === "object" && body !== null ? body : {};
   const trimmed = (value) => (typeof value === "string" ? value.trim() : "");
@@ -292,14 +295,19 @@ export function parseCallInput(body) {
   const agentId = trimmed(input.agentId);
   const phoneNumberId = trimmed(input.phoneNumberId);
   if (!/^\+[1-9][0-9]{1,14}$/.test(to) || !agentId || !phoneNumberId) return null;
-  return { to, agentId, phoneNumberId };
+  return { to, agentId, phoneNumberId, hangUpOnGoodbye: input.hangUpOnGoodbye !== false };
 }
 
 /** Build the v3 session start request for an outbound PSTN test call. */
-export function callSessionRequest({ to, agentId, phoneNumberId }) {
+export function callSessionRequest({ to, agentId, phoneNumberId, hangUpOnGoodbye = true }) {
   return {
     agent_id: agentId,
-    transport: { type: /** @type {const} */ ("telephony"), from: phoneNumberId, to },
+    transport: {
+      type: /** @type {const} */ ("telephony"),
+      from: phoneNumberId,
+      to,
+      call_policy: { end_call: { on_user_request: hangUpOnGoodbye } },
+    },
     lifecycle: { idle_timeout_ms: 120_000, max_duration_ms: 300_000 },
     labels: { source: "quickstart", agent_id: agentId },
   };

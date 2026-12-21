@@ -255,9 +255,13 @@ browser never handles ETags (last write wins).
 2. The server starts a v3 session with
    `transport: {type: "telephony", from: phoneNumberId, to}`, a 120 s idle
    timeout, and a 300 s maximum duration.
-3. The response is `{ok, agentSessionId, status}`; status defaults to
+3. The agent hangs up by itself when the caller says goodbye. The **Hang up when
+   the caller says goodbye** checkbox, on by default, sets
+   `transport.call_policy.end_call.on_user_request`. Campaigns have the same
+   checkbox and setting. It applies to phone calls only.
+4. The response is `{ok, agentSessionId, status}`; status defaults to
    `starting`.
-4. The browser polls `GET /api/v3/sessions/{agentSessionId}` for status and
+5. The browser polls `GET /api/v3/sessions/{agentSessionId}` for status and
    structured failures. Polling ends on `stopped` or `failed` unless analysis
    is explicitly pending, in which case polling continues for up to one minute.
 

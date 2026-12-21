@@ -245,10 +245,17 @@ test("call input requires E.164 and v3 identifiers", () => {
   const input = parseCallInput({ to: " +15551234567 ", agentId: "a", phoneNumberId: "n" });
   assert.deepEqual(callSessionRequest(input), {
     agent_id: "a",
-    transport: { type: "telephony", from: "n", to: "+15551234567" },
+    transport: {
+      type: "telephony",
+      from: "n",
+      to: "+15551234567",
+      call_policy: { end_call: { on_user_request: true } },
+    },
     lifecycle: { idle_timeout_ms: 120000, max_duration_ms: 300000 },
     labels: { source: "quickstart", agent_id: "a" },
   });
+  const off = parseCallInput({ to: "+15551234567", agentId: "a", phoneNumberId: "n", hangUpOnGoodbye: false });
+  assert.deepEqual(callSessionRequest(off).transport.call_policy, { end_call: { on_user_request: false } });
 });
 
 test("bodies accept only documented fields, never server-owned SDK options", async () => {
