@@ -1,5 +1,9 @@
 # Documentation validation notes
 
+## 2026-12-21 — Studio update
+
+All 33 tests, lint, typecheck and the production build passed on SDK commit `516d531`. In a browser against a local mock API, an agent update sent only the changed fields, cleared ARES keywords and a saved endpoint, and Speak, Interrupt and a failed End session showed their results. No calls were placed.
+
 ## 2026-12-21 — SDK 3.0.0
 
 All 14 tests, lint, typecheck and the production build passed on SDK commit `516d531`. Mocked HTTP verified the session paths on the default host and on another origin. No calls were placed.
