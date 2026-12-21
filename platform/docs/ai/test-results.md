@@ -2,7 +2,9 @@
 
 ## 2026-12-21 — Studio update
 
-All 33 tests, lint, typecheck and the production build passed on SDK commit `516d531`. In a browser against a local mock API, an agent update sent only the changed fields, cleared ARES keywords and a saved endpoint, and Speak, Interrupt and a failed End session showed their results. No calls were placed.
+All 38 tests, lint, typecheck and the production build passed on SDK commit `516d531`. In a browser against a local mock API, an agent update sent only the changed fields, cleared ARES keywords and a saved endpoint, and Speak, Interrupt and a failed End session showed their results. No calls were placed.
+
+Against the production API, temporary agents were saved with every ASR, LLM and TTS provider the form offers, with your own key and, where offered, with Agora managed credentials. Replacing a key, changing providers, switching to managed and back, editing an SDK-saved model and clearing keywords also passed. The keys were placeholders, so this checks that agents save, not that the providers answer.
 
 ## 2026-12-21 — SDK 3.0.0
 
