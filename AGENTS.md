@@ -26,11 +26,11 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 
 - App shell: Next.js 16 App Router, React 19, and TypeScript
 - Client RTC: `agora-rtc-react` hooks over `agora-rtc-sdk-ng`
-- Messaging: `agora-rtm` for transcripts and agent state. RTM is the only data channel on v3 sessions and is always on; agent metrics and error events are not delivered in the current v3 preview.
+- Messaging: `agora-rtm` for transcripts and agent state. RTM is the only data channel on v3 sessions and is always on; agent metrics and error events are not delivered on v3 sessions.
 - Toolkit core: `agora-agent-client-toolkit` for `AgoraVoiceAI`, transcript helpers, and turn status
 - UI components: `agora-agent-uikit` for visualizer, transcript, and mic controls
-- Server SDK: `agora-agents` for ephemeral v3 session startup (`createSession`), session stop (`client.sessions.stop`), and client tokens (`generateClientToken`). This branch pins the v3 SDK source revision `agora-agents@eb63537`.
-- v3 session API: preview, US-only (`Area.US`)
+- Server SDK: `agora-agents` for ephemeral v3 session startup (`createSession`), session stop (`client.sessions.stop`), and client tokens (`generateClientToken`). The app uses version 3.0.0, pinned to source revision `516d531` until it is published to npm.
+- v3 session API: `https://agents.api.agora.io`; the client's `area` is optional and defaults to global
 - API routes: token generation, agent invite, chat, and stop routes live in `app/api`
 - Default agent config: Agora-managed STT, LLM, and TTS; `.env.local` contains only Agora project credentials
 
@@ -59,12 +59,12 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 
 - `app/api/generate-agora-token/route.ts`: issues RTC + RTM tokens (no ConvoAI service) for the browser user via `generateClientToken`.
 - `app/api/invite-agent/route.ts`: starts an ephemeral v3 RTC session and returns its session ID as `agent_id`; edit `lib/rtc-agent.ts` for system prompt, VAD, model, or voice changes.
-- `app/api/stop-conversation/route.ts`: stops the session by ID with `client.sessions.stop`; treats 404 and 409 `TaskNotRunning`/`TaskConflict` as already stopped.
+- `app/api/stop-conversation/route.ts`: stops the session by ID with `client.sessions.stop`; treats 404 `TaskNotFound` and 409 `TaskNotRunning`/`TaskConflict` as already stopped.
 - `app/api/chat/completions/route.ts`: optional OpenAI-compatible SSE proxy for a custom LLM (not wired by default).
 - `components/LandingPage.tsx`: session bootstrap, RTM setup, provider wiring, and conversation lifecycle.
 - `components/ConversationComponent.tsx`: RTC join, mic publication, `AgoraVoiceAI` init, transcript state, and renewals.
 - `components/QuickstartConversationLayout.tsx`: in-call header, transcript rail, and controls dock.
-- `components/QuickstartPipelineMetrics.tsx`: per-stage latency chips from `AGENT_METRICS` (not delivered on v3 preview sessions, so the chips stay empty).
+- `components/QuickstartPipelineMetrics.tsx`: per-stage latency chips from `AGENT_METRICS` (not delivered on v3 sessions, so the chips stay empty).
 - `components/QuickstartTranscriptPanel.tsx`: live transcript rail.
 - `lib/chat-completions.ts`: server-side custom LLM SSE handler factory; the route only exports `POST`.
 - `lib/agora.ts`: shared agent UID defaults.

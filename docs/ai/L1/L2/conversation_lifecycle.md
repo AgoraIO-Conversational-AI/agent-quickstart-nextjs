@@ -23,7 +23,7 @@ The correctness target is single-init, predictable teardown, and no leaked RTM/R
 4. On success, `agoraData` + `rtmClient` are stored and `ConversationComponent` mounts.
 5. `useJoin` and `useLocalMicrophoneTrack` remain gated by `isReady` StrictMode guard.
 6. After join success, `AgoraVoiceAI.init()` binds RTC+RTM engines and subscribes messages.
-7. UI renders visualizer, transcript, and metrics panels (the metrics panel stays empty on v3 preview sessions, which do not deliver agent metrics).
+7. UI renders visualizer, transcript, and metrics panels (the metrics panel stays empty on v3 sessions, which do not deliver agent metrics).
 
 ## StrictMode Safety Contract
 
@@ -45,7 +45,7 @@ Breaking this guard causes duplicate client/track/toolkit initialization pattern
 ## Teardown Sequence
 
 1. If `agentId` exists, call `POST /api/stop-conversation`.
-2. Stop route calls `client.sessions.stop({ agentSessionId: agent_id })` and treats 404 and 409 `TaskNotRunning`/`TaskConflict` as already stopped (`{ success: true, state: 'already-stopping' }`).
+2. Stop route calls `client.sessions.stop({ agentSessionId: agent_id })` and treats 404 `TaskNotFound` and 409 `TaskNotRunning`/`TaskConflict` as already stopped (`{ success: true, state: 'already-stopping' }`). Any other failure returns an error, which `LandingPage` shows on the pre-call card.
 3. Frontend logs out RTM client and clears RTM state.
 4. `showConversation` reset unmounts conversation view.
 5. `agora-rtc-react` hook ownership handles leave/unpublish/track cleanup after unmount.

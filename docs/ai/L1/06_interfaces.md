@@ -32,10 +32,12 @@ Body (`ClientStartRequest`):
 Success (`AgentResponse`):
 
 ```json
-{ "agent_id": "...", "create_ts": 1710000000, "state": "RUNNING" }
+{ "agent_id": "...", "create_ts": 1710000000, "state": "running" }
 ```
 
 Validation failures return `400`; server failures return `500`.
+
+`state` is the session status when the start resolves, usually `starting` or `running`. Compare statuses without regard to case.
 
 `agent_id` carries the v3 session ID returned by `session.start()` on an ephemeral session (`agent.createSession`). The field name is unchanged for wire compatibility.
 
@@ -46,7 +48,7 @@ Body (`StopConversationRequest`): `{ "agent_id": "..." }` (the session ID). The 
 Responses:
 
 - `{ "success": true }`
-- `{ "success": true, "state": "already-stopping" }` when the stop call returns 404 or 409 `TaskNotRunning`/`TaskConflict`
+- `{ "success": true, "state": "already-stopping" }` when the stop call returns 404 `TaskNotFound` or 409 `TaskNotRunning`/`TaskConflict`
 - `{ "error": string }` on failure
 
 ### `POST /api/chat/completions`
@@ -56,9 +58,9 @@ Optional SSE proxy path (not default runtime path). Requires `NEXT_LLM_API_KEY` 
 ## Event/Data Interfaces
 
 - RTM transcript/state consumed through `AgoraVoiceAI` event emitter. RTM is the only data channel on v3 sessions and is always on.
-- v3 preview sessions do not deliver the RTM `message.metrics` and `message.error` payloads, so the `AGENT_METRICS` and `MESSAGE_ERROR` handlers stay wired but receive nothing.
+- v3 sessions do not deliver the RTM `message.metrics` and `message.error` payloads, so the `AGENT_METRICS` and `MESSAGE_ERROR` handlers stay wired but receive nothing.
 - Raw RTM `message` event parsed as fallback for `message.error` and `message.sal_status` payloads.
-- `AGENT_METRICS` payloads displayed by `QuickstartPipelineMetrics` (empty on v3 preview sessions).
+- `AGENT_METRICS` payloads displayed by `QuickstartPipelineMetrics` (empty on v3 sessions).
 
 ## Environment Contract
 

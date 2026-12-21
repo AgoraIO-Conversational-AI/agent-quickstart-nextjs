@@ -1,5 +1,9 @@
 # Documentation validation notes
 
+## 2026-12-21 — SDK 3.0.0
+
+All 14 tests, lint, typecheck and the production build passed on SDK commit `516d531`. Mocked HTTP verified the session paths on the default host and on another origin. No calls were placed.
+
 ## 2026-12-18 — Session stop
 
 All 13 tests, lint and the production build passed on SDK commit `eb63537`. Mocked HTTP verified Basic authentication, session start, retrieval and the bodyless `:stop` action. The client now exposes resources directly.

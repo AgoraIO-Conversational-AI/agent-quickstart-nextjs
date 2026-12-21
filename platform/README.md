@@ -3,11 +3,10 @@
 Run the commands below from `platform/`. For the browser voice agent, see the [RTC quickstart](../README.md).
 
 A standalone Next.js application for managing Agora Conversational AI v3
-(preview) resources and testing outbound voice agents. The server uses the
-[`agora-agents`](https://www.npmjs.com/package/agora-agents) SDK
-`eb63537` low-level v3 client.
-
-> **Preview:** the v3 API and `agora-agents@eb63537` are pre-release.
+resources and testing outbound voice agents. The server uses the
+[`agora-agents`](https://www.npmjs.com/package/agora-agents) 3.0.0 SDK, pinned
+to source revision `516d531`. Replace the pin with the released `3.0.0` once it
+is published to npm.
 
 The application uses Next.js 16 App Router, React 19, TypeScript, and Tailwind
 CSS. Client components provide the Studio workflow, while Node.js route
@@ -153,7 +152,7 @@ production-server overrides.
 | `AGORA_APP_ID` | Yes | Initial/fallback Agora project before a server-signed project selection is stored |
 | `AGORA_CUSTOMER_ID` | Yes | Server-side Basic authentication username (v3 SDK and console API) |
 | `AGORA_CUSTOMER_SECRET` | Yes | Server-side Basic authentication password (v3 SDK and console API) |
-| `AGORA_AGENTS_V3_BASE_URL` | No | v3 API origin read by the SDK; defaults to `https://preview.ai.agora.io` |
+| `AGORA_AGENTS_V3_BASE_URL` | No | v3 API origin read by the SDK; defaults to `https://agents.api.agora.io` |
 | `AGORA_STUDIO_API_BASE` | No | Console projects API origin; defaults to `https://api.agora.io` |
 | `AGORA_STUDIO_DEBUG` | No | Enables additional console-API request logging |
 | `SESSION_JWT_SECRET` | SSO only | Signs the local session cookie; minimum 32 characters |
@@ -257,7 +256,7 @@ browser never handles ETags (last write wins).
    `transport: {type: "telephony", from: phoneNumberId, to}`, a 120 s idle
    timeout, and a 300 s maximum duration.
 3. The response is `{ok, agentSessionId, status}`; status defaults to
-   `STARTING`.
+   `starting`.
 4. The browser polls `GET /api/v3/sessions/{agentSessionId}` for status and
    structured failures. Polling ends on `stopped` or `failed` unless analysis
    is explicitly pending, in which case polling continues for up to one minute.
@@ -325,7 +324,7 @@ return JSON `405` responses.
   create an unrestricted forward proxy.
 - Preserve upstream status codes and error bodies from SDK `V3Error`s.
 - Validate outbound call input before starting a session.
-- Keep `agentSessionId` nullable and default missing call status to `STARTING`.
+- Keep `agentSessionId` nullable and default missing call status to `starting`.
 - Keep unknown API handling separate from page rendering.
 - Use bounded external requests and preserve safe logging/redaction.
 - Mock external HTTP boundaries in tests. Unit tests must not require live
@@ -399,19 +398,14 @@ pnpm install --frozen-lockfile
 
 Verify `AGORA_CUSTOMER_ID`, `AGORA_CUSTOMER_SECRET`, and `AGORA_APP_ID`. These
 are server-side values and are different from provider keys stored in secret
-sets. The selected project must have v3 preview access.
+sets.
 
 ### `v3.baseUrl must be an HTTP(S) origin`
 
 `AGORA_AGENTS_V3_BASE_URL` must be an origin such as
-`https://preview.ai.agora.io`, without a path. Remove the line to use the
-default.
-
-For the Platform origins `https://agents.api.agora.io` and
-`https://jp.agents.api.agora.io`, use a build containing the v3 SDK
-[origin routing update](https://github.com/AgoraIO/agora-agents-ts/pull/149).
-The pinned npm alpha adds a preview-only path prefix to those origins.
-Use the preview default with the pinned package.
+`https://agents.api.agora.io`, without a path. Remove the line to use the
+default. The SDK adds the path: `/v1/projects/...` on the default host and
+`/conversational-ai/v1/projects/...` on any other origin.
 
 ### SSO callback fails
 
