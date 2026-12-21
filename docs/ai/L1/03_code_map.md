@@ -19,7 +19,7 @@ types/               Shared TypeScript route/component contracts
 
 - `generate-agora-token/route.ts`: builds RTC+RTM token (no ConvoAI service) via `generateClientToken` from `agora-agents`.
 - `invite-agent/route.ts`: validates input/env, builds the inline configuration, and starts a v3 RTC session (`createSession`); returns the session ID as `agent_id`.
-- `stop-conversation/route.ts`: stops the session via `client.sessions.stop` and handles idempotent already-stopping cases (404, 409 `TaskNotRunning`/`TaskConflict`).
+- `stop-conversation/route.ts`: stops the session via `client.sessions.stop` and handles idempotent already-stopping cases (404 `TaskNotFound`, 409 `TaskNotRunning`/`TaskConflict`).
 - `chat/completions/route.ts`: optional OpenAI-compatible SSE proxy for custom LLM path.
 
 ## Client Ownership (`components`)
@@ -28,7 +28,7 @@ types/               Shared TypeScript route/component contracts
 - `ConversationComponent.tsx`: RTC join, mic publish, toolkit init, transcript/metrics/issues state.
 - `QuickstartConversationLayout.tsx`: in-call framing and slots.
 - `QuickstartTranscriptPanel.tsx`: live transcript panel.
-- `QuickstartPipelineMetrics.tsx`: latency chips from metrics stream (empty on v3 preview sessions, which do not deliver metrics).
+- `QuickstartPipelineMetrics.tsx`: latency chips from metrics stream (empty on v3 sessions, which do not deliver metrics).
 - `ConnectionStatusPanel.tsx` + `ConversationErrorCard.tsx`: issue rendering/severity.
 
 ## Shared Logic (`lib`)

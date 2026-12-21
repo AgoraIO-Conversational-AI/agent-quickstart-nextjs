@@ -18,6 +18,10 @@ export const V3_RESOURCES = new Set([
 ]);
 
 const CAMPAIGN_ACTIONS = new Set(["pause", "resume", "cancel"]);
+// `stop` and `interrupt` take no body; `speak` and `inject` take JSON.
+const SESSION_ACTIONS = new Set(["stop", "speak", "inject", "interrupt"]);
+/** Operations whose request carries a JSON body from the browser. */
+export const V3_BODY_OPERATIONS = new Set(["create", "update", "speak", "inject"]);
 const INT_QUERY_KEYS = new Set(["limit", "started_after", "started_before"]);
 const LIST_QUERY_KEYS = {
   agents: ["limit", "cursor", "order"],
@@ -75,6 +79,10 @@ export const V3_BODY_FIELDS = {
     ],
     update: ["lifecycle", "pacing", "schedule", "transport"],
   },
+  sessions: {
+    speak: ["text", "if_busy", "interruption"],
+    inject: ["messages", "if_busy", "interruption"],
+  },
 };
 
 /** Require a JSON object whose keys are all documented for this write. */
@@ -117,8 +125,8 @@ export function resolveV3Operation(method, parts) {
     if (resource === "campaigns" && CAMPAIGN_ACTIONS.has(action)) {
       return { resource, id, op: action };
     }
-    if (resource === "sessions" && action === "stop") {
-      return { resource, id, op: "stop" };
+    if (resource === "sessions" && SESSION_ACTIONS.has(action)) {
+      return { resource, id, op: action };
     }
     throw unknownEndpoint();
   }
@@ -169,41 +177,64 @@ async function currentETag(api, ref) {
 }
 
 /**
+ * Read an optional `Idempotency-Key` for secret set and campaign creation, the
+ * proxied writes that use one. Other operations ignore the header.
+ * @param {{resource: string, op: string}} operation
+ * @param {Headers} headers
+ * @returns {string | undefined}
+ */
+export function idempotencyKeyFor(operation, headers) {
+  if (operation.op !== "create" || !["secrets", "campaigns"].includes(operation.resource)) {
+    return undefined;
+  }
+  return headers.get("idempotency-key")?.trim() || undefined;
+}
+
+/**
  * Execute a resolved operation against the SDK's Platform resources.
  * Conditional writes read the current ETag first (last write wins).
+ * `onStatus` receives the API's own success status, for example 201 for a create.
+ * @param {{idempotencyKey?: string, onStatus?: (status: number) => void}} [options]
  */
-export async function executeV3Operation(v3, operation, body, query = {}) {
+export async function executeV3Operation(v3, operation, body, query = {}, options = {}) {
   const { resource, id, op } = operation;
   const api = v3[resource];
   const ref = id === undefined ? {} : { [idKey(resource)]: id };
-  const input =
-    op === "create" || op === "update"
-      ? validateV3Body(resource, op, body)
-      : {};
+  const input = V3_BODY_OPERATIONS.has(op) ? validateV3Body(resource, op, body) : {};
+  const send = async (request) => {
+    if (!options.onStatus) return request;
+    const { data, rawResponse } = await request.withRawResponse();
+    options.onStatus(rawResponse.status);
+    return data;
+  };
 
   switch (op) {
     case "list":
-      return api.list(query);
+      return send(api.list(query));
     case "create":
-      return api.create(input);
+      return send(
+        api.create(
+          options.idempotencyKey ? { ...input, idempotencyKey: options.idempotencyKey } : input,
+        ),
+      );
     case "get":
-      return api.get(ref);
+      return send(api.get(ref));
     case "update":
-      if (resource === "secrets") return api.update({ ...input, ...ref });
-      return api.update({
-        ...input,
-        ...ref,
-        ifMatch: await currentETag(api, ref),
-      });
+      if (resource === "secrets") return send(api.update({ ...input, ...ref }));
+      return send(
+        api.update({ ...input, ...ref, ifMatch: await currentETag(api, ref) }),
+      );
     case "delete":
       if (resource === "secrets") {
-        return api.delete({ ...ref, ifMatch: await currentETag(api, ref) });
+        return send(api.delete({ ...ref, ifMatch: await currentETag(api, ref) }));
       }
-      return api.delete(ref);
-    case "stop":
-      return api.stop(ref);
+      return send(api.delete(ref));
+    case "speak":
+    case "inject":
+      // The SDK checks the values, for example the 512-byte limit on speak text.
+      return send(api[op]({ ...input, ...ref }));
     default:
-      return api[op](ref);
+      return send(api[op](ref));
   }
 }
 
@@ -253,7 +284,10 @@ export function v3ErrorResponse(error) {
 export const CALL_INPUT_ERROR =
   "Expected an E.164 to number, a v3 agentId, and a registered phoneNumberId.";
 
-/** Validate the `/api/call` body; returns null when invalid. */
+/**
+ * Validate the `/api/call` body; returns null when invalid.
+ * `hangUpOnGoodbye` is optional and on by default.
+ */
 export function parseCallInput(body) {
   const input = typeof body === "object" && body !== null ? body : {};
   const trimmed = (value) => (typeof value === "string" ? value.trim() : "");
@@ -261,14 +295,19 @@ export function parseCallInput(body) {
   const agentId = trimmed(input.agentId);
   const phoneNumberId = trimmed(input.phoneNumberId);
   if (!/^\+[1-9][0-9]{1,14}$/.test(to) || !agentId || !phoneNumberId) return null;
-  return { to, agentId, phoneNumberId };
+  return { to, agentId, phoneNumberId, hangUpOnGoodbye: input.hangUpOnGoodbye !== false };
 }
 
 /** Build the v3 session start request for an outbound PSTN test call. */
-export function callSessionRequest({ to, agentId, phoneNumberId }) {
+export function callSessionRequest({ to, agentId, phoneNumberId, hangUpOnGoodbye = true }) {
   return {
     agent_id: agentId,
-    transport: { type: /** @type {const} */ ("telephony"), from: phoneNumberId, to },
+    transport: {
+      type: /** @type {const} */ ("telephony"),
+      from: phoneNumberId,
+      to,
+      call_policy: { end_call: { on_user_request: hangUpOnGoodbye } },
+    },
     lifecycle: { idle_timeout_ms: 120_000, max_duration_ms: 300_000 },
     labels: { source: "quickstart", agent_id: agentId },
   };

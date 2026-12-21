@@ -112,14 +112,15 @@ This uses the same App ID and App Certificate. Saved BYOK agents need secret ref
 
 The browser receives the runtime session ID as `agent_id`. The server can call
 `client.sessions.stop({ agentSessionId })` directly, even after a restart.
+If a stop fails, the app shows the error after the call closes.
 Use `client.sessions.get({ agentSessionId })` to check status or
-`client.sessions.list({ status: 'RUNNING', channel })` to find active sessions.
+`client.sessions.list({ status: 'running', channel })` to find active sessions.
 
-### SDK version and v3 preview
+### SDK version
 
-- This branch pins the v3 SDK source revision of the server SDK, `agora-agents@eb63537`, which includes `generateClientToken`.
-- By default, agents start as ephemeral v3 sessions (`agent.createSession`). The v3 session API is a preview and is **US-only**, so both API routes use `Area.US`.
-- On v3 sessions RTM is the only data channel and is always on. Transcripts and agent state arrive over RTM; agent metrics and error events are not delivered in this preview.
+- The app uses `agora-agents` 3.0.0, pinned to source revision `516d531` in both `package.json` and `platform/package.json`. Replace the pin with the released `3.0.0` once it is published to npm.
+- By default, agents start as ephemeral v3 sessions (`agent.createSession`). The client's `area` is optional and defaults to the global API at `https://agents.api.agora.io`.
+- On v3 sessions RTM is the only data channel and is always on. Transcripts and agent state arrive over RTM; agent metrics and error events are not delivered.
 
 ## Commands
 
@@ -147,7 +148,7 @@ Run `pnpm run verify` before shipping changes — it covers local prerequisites,
   <img src="./system-architecture.svg" alt="System architecture">
 </picture>
 
-The browser fetches a combined RTC + RTM token (`generateClientToken`, no ConvoAI service) from this app, joins the channel using a single RTC client, and uses RTM as the data channel for transcript and agent state events (metrics and error events are not delivered on v3 preview sessions). The Conversational AI Engine joins the same channel as the shared agent UID in [`lib/agora.ts`](lib/agora.ts) and runs the STT → LLM → TTS pipeline in Agora Cloud.
+The browser fetches a combined RTC + RTM token (`generateClientToken`, no ConvoAI service) from this app, joins the channel using a single RTC client, and uses RTM as the data channel for transcript and agent state events (metrics and error events are not delivered on v3 sessions). The Conversational AI Engine joins the same channel as the shared agent UID in [`lib/agora.ts`](lib/agora.ts) and runs the STT → LLM → TTS pipeline in Agora Cloud.
 
 ## What You Get
 
@@ -155,7 +156,7 @@ The browser fetches a combined RTC + RTM token (`generateClientToken`, no ConvoA
 - RTC audio plus RTM transcript and state events
 - server routes for token generation, invite, and stop
 - [`AgentVisualizer`](https://agoraio-conversational-ai.github.io/agent-uikit/) for agent state and a built-in transcript panel for live turns
-- per-stage latency header driven by `AGENT_METRICS` (stays empty on v3 preview sessions, which do not deliver metrics)
+- per-stage latency header driven by `AGENT_METRICS` (stays empty on v3 sessions, which do not deliver metrics)
 - Agora-managed default STT, LLM, and TTS configuration
 
 ## How It Works
@@ -204,7 +205,7 @@ NEXT_ELEVENLABS_VOICE_ID=...
 - **`pnpm run doctor` fails:** run `agora project env write .env.local`, then retry.
 - **Manual clone / env values:** `agora project use <your-project>` then `agora project env write .env.local`.
 - **RTM login fails:** keep [`app/api/generate-agora-token/route.ts`](app/api/generate-agora-token/route.ts) on `generateClientToken` (RTC + RTM, no ConvoAI service) — RTC-only tokens will not satisfy `rtm.login`.
-- **Latency header stays empty / no agent errors in the issues panel:** expected on v3 preview sessions; agent metrics and agent error events are not delivered yet.
+- **Latency header stays empty / no agent errors in the issues panel:** expected on v3 sessions; agent metrics and agent error events are not delivered.
 - **Transcript speakers inverted:** check the `uid === "0"` remap in [`components/ConversationComponent.tsx`](components/ConversationComponent.tsx).
 - **Agent never appears in channel:** ensure the shared agent UID in [`lib/agora.ts`](lib/agora.ts) is used by both the client and invite route.
 

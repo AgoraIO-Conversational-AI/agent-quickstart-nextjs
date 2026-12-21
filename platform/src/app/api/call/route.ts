@@ -57,7 +57,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       ok: true,
       agentSessionId: session.agent_session_id ?? null,
-      status: session.status || "STARTING",
+      status: session.status || "starting",
     });
   } catch (error) {
     const response = v3ErrorJson(error);

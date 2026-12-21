@@ -4,8 +4,11 @@ import { getSessionUser } from "@/lib/auth";
 import { getV3Client, v3ErrorJson } from "@/lib/v3-client";
 import {
   executeV3Operation,
+  idempotencyKeyFor,
   listQuery,
   resolveV3Operation,
+  V3_BODY_OPERATIONS,
+  V3RouteError,
   validateV3Body,
 } from "@/lib/v3-contract.mjs";
 
@@ -29,12 +32,14 @@ async function handle(req: Request, context: RouteContext) {
     if (operation.op === "list") {
       query = listQuery(operation.resource, new URL(req.url).searchParams);
     }
-    if (operation.op === "create" || operation.op === "update") {
+    if (V3_BODY_OPERATIONS.has(operation.op)) {
       body = validateV3Body(
         operation.resource,
         operation.op,
         await req.json().catch(() => null),
       );
+    } else if (operation.op === "interrupt" && (await req.text()).trim()) {
+      throw new V3RouteError(400, "Interrupt takes no request body.");
     }
   } catch (error) {
     return v3ErrorJson(error);
@@ -48,8 +53,15 @@ async function handle(req: Request, context: RouteContext) {
   }
 
   try {
-    const data = await executeV3Operation(v3, operation, body, query);
-    return NextResponse.json(data ?? null);
+    let status = 200;
+    const data = await executeV3Operation(v3, operation, body, query, {
+      onStatus: (value) => {
+        status = value;
+      },
+      idempotencyKey: idempotencyKeyFor(operation, req.headers),
+    });
+    if (status === 204) return new NextResponse(null, { status });
+    return NextResponse.json(data ?? null, { status });
   } catch (error) {
     return v3ErrorJson(error);
   }

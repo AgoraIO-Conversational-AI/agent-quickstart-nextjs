@@ -27,7 +27,7 @@
 
 - Route handlers validate required fields and env availability.
 - Errors return structured JSON with bounded detail.
-- Stop route treats already-stopping/not-found sessions (404, 409 `TaskNotRunning`/`TaskConflict`) as idempotent success.
+- Stop route treats already-stopping/not-found sessions (404 `TaskNotFound`, 409 `TaskNotRunning`/`TaskConflict`) as idempotent success.
 
 ## Agent Behavior Safety
 

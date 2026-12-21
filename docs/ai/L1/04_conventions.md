@@ -31,12 +31,12 @@
 ## API and Error Handling Style
 
 - Route handlers validate required body/env early and return clear status codes.
-- Stop route is idempotent for already-stopping/not-found sessions (404, 409 `TaskNotRunning`/`TaskConflict`).
+- Stop route is idempotent for already-stopping/not-found sessions (404 `TaskNotFound`, 409 `TaskNotRunning`/`TaskConflict`).
 
 ## v3 Agent Config
 
 - Do not set `advancedFeatures` (`enable_rtm`, `enable_tools`) or `parameters` (`data_channel`, `enable_metrics`, `enable_error_message`, `audio_scenario`); v3 rejects them. `audioScenario` belongs on the session options.
-- Use `Area.US`; the v3 session API preview is US-only.
+- Leave `area` unset for the default global API.
 - Frontend logs detailed technical errors and shows concise user-facing messages.
 
 ## Styling and UI Kit Rules

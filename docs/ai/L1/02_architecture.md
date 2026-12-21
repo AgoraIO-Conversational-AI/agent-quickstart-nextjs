@@ -5,8 +5,8 @@
 ## High-Level Shape
 
 - Next.js App Router frontend and API routes in one deployable app.
-- Browser joins Agora RTC channel and uses RTM for transcript/state. RTM is the only data channel on v3 sessions (always on); agent metrics and error events are not delivered in the v3 preview.
-- Server-side routes mint token and call Agora Agent Server SDK (v3 ephemeral sessions, US-only preview).
+- Browser joins Agora RTC channel and uses RTM for transcript/state. RTM is the only data channel on v3 sessions (always on); agent metrics and error events are not delivered on v3 sessions.
+- Server-side routes mint token and call Agora Agent Server SDK (v3 ephemeral sessions).
 - Agent executes STT -> LLM -> TTS pipeline in Agora cloud.
 
 ## Component Graph
@@ -25,7 +25,7 @@ Next.js API routes
 
 Agora Cloud
   -> Agent session (Deepgram STT + OpenAI LLM + MiniMax TTS by default)
-  -> RTM payloads (transcript, state; metrics/error not delivered in v3 preview)
+  -> RTM payloads (transcript, state; metrics/error not delivered on v3)
 ```
 
 ## Start Sequence
@@ -48,14 +48,14 @@ Agora Cloud
 - Session bootstrap: `LandingPage` (`agoraData`, `rtmClient`, loading/error flags).
 - RTC transport and mic: `ConversationComponent` + `agora-rtc-react` hooks.
 - Transcript + agent state: `AgoraVoiceAI` events mapped through `lib/conversation.ts`.
-- Metrics and connection issues: `AGENT_METRICS`, `MESSAGE_ERROR`, `SAL_STATUS`, RTM fallback parsing. v3 preview sessions do not deliver the RTM `message.metrics` and `message.error` payloads, so `AGENT_METRICS` and `MESSAGE_ERROR` do not fire; the handlers remain wired.
+- Metrics and connection issues: `AGENT_METRICS`, `MESSAGE_ERROR`, `SAL_STATUS`, RTM fallback parsing. v3 sessions do not deliver the RTM `message.metrics` and `message.error` payloads, so `AGENT_METRICS` and `MESSAGE_ERROR` do not fire; the handlers remain wired.
 
 ## External Dependencies
 
 - `agora-rtc-react` / `agora-rtc-sdk-ng` for media transport.
 - `agora-rtm` for data channel.
 - `agora-agent-client-toolkit` and `agora-agent-uikit` for conversation logic/UI.
-- `agora-agents` (v3 preview `eb63537`) for client tokens and v3 session lifecycle.
+- `agora-agents` (3.0.0) for client tokens and v3 session lifecycle.
 
 ## Deployment Modes
 
@@ -66,7 +66,7 @@ Agora Cloud
 
 - Browser never sees the app certificate; only receives signed short-lived RTC + RTM tokens that cannot call the ConvoAI REST API.
 - Agent lifecycle control (`start`, `stop`) is server-routed.
-- Transcript/state are data-plane RTM events from agent to browser (metrics are not delivered in the v3 preview).
+- Transcript/state are data-plane RTM events from agent to browser (metrics are not delivered on v3 sessions).
 - UI control-plane actions (start/end, renew) originate in `LandingPage`.
 
 ## Internal Interfaces Between Components

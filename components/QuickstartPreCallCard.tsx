@@ -49,7 +49,11 @@ export function QuickstartPreCallCard({
           'Start Conversation'
         )}
       </Button>
-      {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-3 text-xs text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

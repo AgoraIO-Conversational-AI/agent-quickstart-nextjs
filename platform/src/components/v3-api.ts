@@ -1,4 +1,4 @@
-// Browser helpers for the backend's `/api/v3/*` routes (Agora Conversational AI v3 preview).
+// Browser helpers for the backend's `/api/v3/*` routes (Agora Conversational AI v3).
 
 export type V3List<T> = {
   data?: { count?: number; list?: T[] };
@@ -14,6 +14,14 @@ export type SessionStatus =
   | "STOPPED"
   | "FAILED";
 
+/** Why a session failed. */
+export type SessionFailure = {
+  code: string;
+  provider?: string | null;
+  message: string;
+  ts?: number;
+};
+
 export type SessionAnalysis = {
   status?: "pending" | "completed" | "failed" | "skipped";
   skip_reason?: string | null;
@@ -27,12 +35,11 @@ export type SessionDetail = {
   agent_name?: string;
   agent_id?: string | null;
   labels?: Record<string, string>;
-  failure?: { code: string; message: string } | null;
+  failure?: SessionFailure | null;
   create_ts?: number;
   start_ts?: number | null;
   stop_ts?: number | null;
   status?: SessionStatus | Lowercase<SessionStatus>;
-  message?: string | null;
   analysis?: SessionAnalysis | null;
 };
 
@@ -53,9 +60,11 @@ export async function v3Fetch<T = unknown>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body) headers.set("Content-Type", "application/json");
   const response = await fetch(`/api/v3/${path}`, {
     ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    headers,
     cache: "no-store",
   });
   const data: unknown = await response.json().catch(() => null);
@@ -94,4 +103,12 @@ export function formatTimestamp(value?: number | null): string {
   });
 }
 
-export { sessionIsFinal, sessionMatchesAgent } from "./session-state.mjs";
+export {
+  canSpeak,
+  failureText,
+  sessionCanStop,
+  sessionIsFinal,
+  sessionMatchesAgent,
+  SPEAK_MAX_BYTES,
+  utf8ByteLength,
+} from "./session-state.mjs";

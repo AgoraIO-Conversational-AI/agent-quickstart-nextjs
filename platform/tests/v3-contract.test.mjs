@@ -6,6 +6,7 @@ import {
   V3RouteError,
   callSessionRequest,
   executeV3Operation,
+  idempotencyKeyFor,
   listQuery,
   parseCallInput,
   resolveV3Operation,
@@ -24,7 +25,7 @@ import {
 const rawResponse = (status, headers = {}) => ({
   status,
   statusText: "",
-  url: "https://preview.ai.agora.io/",
+  url: "https://agents.api.agora.io/",
   redirected: false,
   type: "basic",
   headers: new Headers(headers),
@@ -38,6 +39,9 @@ test("route table maps methods to v3 operations", () => {
   assert.deepEqual(resolveV3Operation("POST", ["campaigns", "c1", "pause"]), { resource: "campaigns", id: "c1", op: "pause" });
   assert.deepEqual(resolveV3Operation("POST", ["sessions", "s1", "stop"]), { resource: "sessions", id: "s1", op: "stop" });
   assert.deepEqual(resolveV3Operation("GET", ["sessions", "s1"]), { resource: "sessions", id: "s1", op: "get" });
+  for (const action of ["speak", "inject", "interrupt"]) {
+    assert.deepEqual(resolveV3Operation("POST", ["sessions", "s1", action]), { resource: "sessions", id: "s1", op: action });
+  }
 });
 
 test("route table rejects unsupported resources and methods", () => {
@@ -56,6 +60,9 @@ test("route table rejects unsupported resources and methods", () => {
   assert.equal(status("PATCH", ["sessions", "s1"]), 405);
   assert.equal(status("DELETE", ["sessions", "s1"]), 405);
   assert.equal(status("GET", ["sessions", "s1", "stop"]), 405);
+  assert.equal(status("GET", ["sessions", "s1", "speak"]), 405);
+  assert.equal(status("POST", ["sessions", "s1", "think"]), 404);
+  assert.equal(status("POST", ["agents", "a1", "speak"]), 404);
   assert.equal(status("POST", ["agents", "a1", "pause"]), 404);
   assert.throws(() => resolveV3Operation("POST", ["agents", "a1", "pause"]), /Unknown API endpoint/);
   assert.throws(() => resolveV3Operation("GET", ["agents", "a1", "x", "y"]), /Unknown API endpoint/);
@@ -63,11 +70,11 @@ test("route table rejects unsupported resources and methods", () => {
 });
 
 test("list query keeps only documented keys and parses integers", () => {
-  const params = new URLSearchParams("limit=10&cursor=abc&status=RUNNING,STOPPED&foo=bar&started_after=5");
+  const params = new URLSearchParams("limit=10&cursor=abc&status=running,stopped&foo=bar&started_after=5");
   assert.deepEqual(listQuery("sessions", params), {
     limit: 10,
     cursor: "abc",
-    status: "RUNNING,STOPPED",
+    status: "running,stopped",
     started_after: 5,
   });
   assert.deepEqual(listQuery("agents", params), { limit: 10, cursor: "abc" });
@@ -110,11 +117,78 @@ test("conditional writes read the current ETag first", async () => {
   assert.deepEqual(calls, [["update", { secrets: { k: null }, name: "prod" }]]);
 });
 
+test("the API's success status reaches the proxy", async () => {
+  const { client } = await mockClient(() => Response.json({ agent_id: "a1", agent_name: "x" }, { status: 201 }));
+  const statuses = [];
+  const onStatus = (status) => statuses.push(status);
+  const created = await executeV3Operation(client, { resource: "agents", op: "create" }, { agent_name: "x" }, {}, { onStatus });
+  assert.equal(created.agent_id, "a1");
+  assert.deepEqual(statuses, [201]);
+});
+
 test("sessions use agentSessionId and stop without a body", async () => {
   const calls = [];
   const v3 = { sessions: fakeResource(calls) };
   await executeV3Operation(v3, { resource: "sessions", id: "s1", op: "stop" });
   assert.deepEqual(calls, [["stop", { agentSessionId: "s1" }]]);
+});
+
+/** A real SDK client whose requests go to `respond` instead of the network. */
+async function mockClient(respond) {
+  const { AgoraClient } = await import("agora-agents");
+  const requests = [];
+  const client = new AgoraClient({
+    appId: "project",
+    customerId: "customer",
+    customerSecret: "secret",
+    v3: { baseUrl: "https://agents.api.agora.io" },
+    fetch: async (url, init) => {
+      const request = new Request(url, init);
+      requests.push(request);
+      return respond(request);
+    },
+  });
+  return { client, requests };
+}
+
+test("secret and campaign creation forward an optional Idempotency-Key; other writes ignore it", async () => {
+  const headers = new Headers({ "Idempotency-Key": " key-1 " });
+  assert.equal(idempotencyKeyFor({ resource: "secrets", op: "create" }, headers), "key-1");
+  assert.equal(idempotencyKeyFor({ resource: "campaigns", op: "create" }, headers), "key-1");
+  assert.equal(idempotencyKeyFor({ resource: "numbers", op: "create" }, headers), undefined);
+  assert.equal(idempotencyKeyFor({ resource: "secrets", op: "update" }, headers), undefined);
+  assert.equal(idempotencyKeyFor({ resource: "secrets", op: "create" }, new Headers()), undefined);
+
+  const { client, requests } = await mockClient(() => Response.json({ name: "prod", keys: ["k"] }, { status: 201 }));
+  const body = { name: "prod", secrets: { k: "v" } };
+  await executeV3Operation(client, { resource: "secrets", op: "create" }, body, {}, { idempotencyKey: "key-1" });
+  await executeV3Operation(client, { resource: "secrets", op: "create" }, body);
+  assert.deepEqual(requests.map((r) => r.headers.get("idempotency-key")), ["key-1", null]);
+  assert.deepEqual(await requests[0].json(), body);
+});
+
+test("the SDK sends campaign and agent bodies unchanged", async () => {
+  const { client, requests } = await mockClient(() => Response.json({}, { headers: { ETag: '"v1"' } }));
+  const campaign = {
+    name: "Follow-up",
+    agent_id: "3f6c2a9e-8d1b-4e7a-9c55-0b2f7d1e4a10",
+    transport: { type: "telephony", from: ["92e68758-3d3a-4f27-8b93-3fd8d834467c"] },
+    contacts: [{ phone: "+12025550123" }, { phone: "alice.smith" }],
+    schedule: { mode: "immediate" },
+  };
+  await executeV3Operation(client, { resource: "campaigns", op: "create" }, campaign);
+  assert.deepEqual(await requests[0].json(), campaign);
+
+  // Nulls clear saved values, so they must survive the trip.
+  const patch = {
+    pipeline: {
+      llm: { url: null, headers: null, credential: { mode: "managed" } },
+      tts: { credential: { mode: "byok", fields: { key: "$secrets.providers.key" } } },
+    },
+  };
+  await executeV3Operation(client, { resource: "agents", id: "a1", op: "update" }, patch);
+  assert.equal(requests.at(-1).method, "PATCH");
+  assert.deepEqual(await requests.at(-1).json(), patch);
 });
 
 test("errors map by SDK category to the shared response shape", () => {
@@ -171,10 +245,17 @@ test("call input requires E.164 and v3 identifiers", () => {
   const input = parseCallInput({ to: " +15551234567 ", agentId: "a", phoneNumberId: "n" });
   assert.deepEqual(callSessionRequest(input), {
     agent_id: "a",
-    transport: { type: "telephony", from: "n", to: "+15551234567" },
+    transport: {
+      type: "telephony",
+      from: "n",
+      to: "+15551234567",
+      call_policy: { end_call: { on_user_request: true } },
+    },
     lifecycle: { idle_timeout_ms: 120000, max_duration_ms: 300000 },
     labels: { source: "quickstart", agent_id: "a" },
   });
+  const off = parseCallInput({ to: "+15551234567", agentId: "a", phoneNumberId: "n", hangUpOnGoodbye: false });
+  assert.deepEqual(callSessionRequest(off).transport.call_policy, { end_call: { on_user_request: false } });
 });
 
 test("bodies accept only documented fields, never server-owned SDK options", async () => {
@@ -198,15 +279,23 @@ test("bodies accept only documented fields, never server-owned SDK options", asy
   assert.equal(calls.length, 0);
 });
 
-test("PSTN uses Basic auth and retrieves the session by its runtime ID", async () => {
-  const { AgoraClient, Area } = await import("agora-agents");
+for (const [name, baseUrl, base] of [
+  ["the default host", undefined, "https://agents.api.agora.io/v1/projects/project/sessions"],
+  ["another origin", "https://preview.ai.agora.io", "https://preview.ai.agora.io/conversational-ai/v1/projects/project/sessions"],
+]) test(`PSTN uses Basic auth and retrieves the session by its runtime ID on ${name}`, async (t) => {
+  // Check the SDK's own default, not an origin set in the shell.
+  const envBaseUrl = process.env.AGORA_AGENTS_V3_BASE_URL;
+  delete process.env.AGORA_AGENTS_V3_BASE_URL;
+  t.after(() => {
+    if (envBaseUrl !== undefined) process.env.AGORA_AGENTS_V3_BASE_URL = envBaseUrl;
+  });
+  const { AgoraClient } = await import("agora-agents");
   const requests = [];
   const client = new AgoraClient({
-    area: Area.US,
     appId: "project",
     customerId: "customer",
     customerSecret: "secret",
-    v3: { baseUrl: "https://preview.ai.agora.io" },
+    v3: { baseUrl },
     fetch: async (url, init) => {
       requests.push(new Request(url, init));
       return Response.json({
@@ -219,7 +308,6 @@ test("PSTN uses Basic auth and retrieves the session by its runtime ID", async (
   const input = callSessionRequest({ to: "+15551234567", agentId: "3f6c2a9e-8d1b-4e7a-9c55-0b2f7d1e4a10", phoneNumberId: "92e68758-3d3a-4f27-8b93-3fd8d834467c" });
   const session = await client.sessions.start(input);
   const detail = await executeV3Operation(client, resolveV3Operation("GET", ["sessions", session.agent_session_id]));
-  const base = "https://preview.ai.agora.io/conversational-ai/v1/projects/project/sessions";
   const stopping = await executeV3Operation(client, resolveV3Operation("POST", ["sessions", session.agent_session_id, "stop"]));
   assert.equal(stopping.status, "stopping");
   assert.deepEqual(requests.map(r => [r.method, r.url]), [["POST", base], ["GET", base + "/runtime"], ["POST", base + "/runtime:stop"]]);
@@ -237,7 +325,7 @@ test("reject malformed phone numbers before dialing", () => {
   }
 });
 
-test("history uses saved IDs and recognizes terminal statuses across previews", async () => {
+test("history uses saved IDs and recognizes terminal statuses in any case", async () => {
   const { sessionIsFinal, sessionMatchesAgent } = await import("../src/components/session-state.mjs");
   for (const status of ["stopped", "failed", "STOPPED", "FAILED"]) assert.ok(sessionIsFinal(status));
   for (const status of ["running", "stopping", undefined]) assert.equal(sessionIsFinal(status), false);
@@ -247,4 +335,62 @@ test("history uses saved IDs and recognizes terminal statuses across previews", 
   assert.ok(matches({ agent_name: "Support" }));
   assert.equal(matches({ agent_id: "b", agent_name: "Support" }), false);
   assert.equal(matches({ agent_id: null, agent_name: "Support" }), false);
+});
+
+test("the call panel offers End session only while it can work, and explains failures", async () => {
+  const { failureText, sessionCanStop } = await import("../src/components/session-state.mjs");
+  for (const status of ["idle", "starting", "running", "RUNNING"]) assert.ok(sessionCanStop(status), status);
+  for (const status of ["stopping", "STOPPING", "stopped", "failed", undefined]) {
+    assert.equal(sessionCanStop(status), false, String(status));
+  }
+  assert.equal(failureText({ code: "runtime_error", provider: "openai", message: "Bad key" }), "runtime_error (openai): Bad key");
+  assert.equal(failureText({ code: "runtime_error", message: "Failed" }), "runtime_error: Failed");
+  assert.equal(failureText(null), "");
+});
+
+test("speak, inject and interrupt reach the session with valid bodies only", async () => {
+  const receipt = { agent_session_id: "runtime", channel: "ch", start_ts: 1 };
+  const { client, requests } = await mockClient(() => Response.json(receipt));
+  const run = (action, body) =>
+    executeV3Operation(client, resolveV3Operation("POST", ["sessions", "runtime", action]), body);
+  const base = "https://agents.api.agora.io/v1/projects/project/sessions/runtime";
+  const speak = { text: "é".repeat(256), if_busy: "queue" }; // exactly 512 bytes
+  const inject = { messages: [{ role: "user", content: "Summarize" }], if_busy: { listening: "merge" } };
+  assert.deepEqual(await run("speak", speak), receipt);
+  assert.deepEqual(await run("inject", inject), receipt);
+  assert.deepEqual(await run("interrupt", { ignored: true }), receipt);
+  assert.deepEqual(requests.map((r) => [r.method, r.url]), [
+    ["POST", `${base}:speak`],
+    ["POST", `${base}:inject`],
+    ["POST", `${base}:interrupt`],
+  ]);
+  assert.deepEqual(await requests[0].json(), speak);
+  assert.deepEqual(await requests[1].json(), inject);
+  assert.equal(await requests[2].text(), "");
+
+  requests.length = 0;
+  for (const [action, body] of [
+    ["speak", undefined],
+    ["speak", { text: " " }],
+    ["speak", { text: "é".repeat(257) }],
+    ["speak", { text: "Hi", if_busy: "later" }],
+    // The browser cannot retarget an action at another session or project.
+    ["speak", { text: "Hi", agentSessionId: "other" }],
+    ["speak", { text: "Hi", appid: "other" }],
+    ["inject", { messages: [] }],
+    ["inject", { messages: [{ role: "system", content: "Hi" }] }],
+    ["inject", { text: "Hi" }],
+  ]) {
+    const error = await run(action, body).then(() => null, (caught) => caught);
+    assert.equal(v3ErrorResponse(error).status, 400, `${action} ${JSON.stringify(body)}`);
+  }
+  assert.equal(requests.length, 0);
+});
+
+test("the speak box counts UTF-8 bytes", async () => {
+  const { canSpeak, utf8ByteLength } = await import("../src/components/session-state.mjs");
+  assert.equal(utf8ByteLength("é"), 2);
+  assert.ok(canSpeak("é".repeat(256)));
+  assert.equal(canSpeak("é".repeat(257)), false);
+  assert.equal(canSpeak("  "), false);
 });

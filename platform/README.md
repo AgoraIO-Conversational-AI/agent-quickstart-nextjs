@@ -3,11 +3,10 @@
 Run the commands below from `platform/`. For the browser voice agent, see the [RTC quickstart](../README.md).
 
 A standalone Next.js application for managing Agora Conversational AI v3
-(preview) resources and testing outbound voice agents. The server uses the
-[`agora-agents`](https://www.npmjs.com/package/agora-agents) SDK
-`eb63537` low-level v3 client.
-
-> **Preview:** the v3 API and `agora-agents@eb63537` are pre-release.
+resources and testing outbound voice agents. The server uses the
+[`agora-agents`](https://www.npmjs.com/package/agora-agents) 3.0.0 SDK, pinned
+to source revision `516d531`. Replace the pin with the released `3.0.0` once it
+is published to npm.
 
 The application uses Next.js 16 App Router, React 19, TypeScript, and Tailwind
 CSS. Client components provide the Studio workflow, while Node.js route
@@ -153,7 +152,7 @@ production-server overrides.
 | `AGORA_APP_ID` | Yes | Initial/fallback Agora project before a server-signed project selection is stored |
 | `AGORA_CUSTOMER_ID` | Yes | Server-side Basic authentication username (v3 SDK and console API) |
 | `AGORA_CUSTOMER_SECRET` | Yes | Server-side Basic authentication password (v3 SDK and console API) |
-| `AGORA_AGENTS_V3_BASE_URL` | No | v3 API origin read by the SDK; defaults to `https://preview.ai.agora.io` |
+| `AGORA_AGENTS_V3_BASE_URL` | No | v3 API origin read by the SDK; defaults to `https://agents.api.agora.io` |
 | `AGORA_STUDIO_API_BASE` | No | Console projects API origin; defaults to `https://api.agora.io` |
 | `AGORA_STUDIO_DEBUG` | No | Enables additional console-API request logging |
 | `SESSION_JWT_SECRET` | SSO only | Signs the local session cookie; minimum 32 characters |
@@ -256,11 +255,36 @@ browser never handles ETags (last write wins).
 2. The server starts a v3 session with
    `transport: {type: "telephony", from: phoneNumberId, to}`, a 120 s idle
    timeout, and a 300 s maximum duration.
-3. The response is `{ok, agentSessionId, status}`; status defaults to
-   `STARTING`.
-4. The browser polls `GET /api/v3/sessions/{agentSessionId}` for status and
+3. The agent hangs up by itself when the caller says goodbye. The **Hang up when
+   the caller says goodbye** checkbox, on by default, sets
+   `transport.call_policy.end_call.on_user_request`. Campaigns have the same
+   checkbox and setting. It applies to phone calls only.
+4. The response is `{ok, agentSessionId, status}`; status defaults to
+   `starting`.
+5. The browser polls `GET /api/v3/sessions/{agentSessionId}` for status and
    structured failures. Polling ends on `stopped` or `failed` unless analysis
    is explicitly pending, in which case polling continues for up to one minute.
+
+### Provider notes
+
+- **Agora managed** credentials are offered only where Agora provides them: ARES
+  and Deepgram ASR, OpenAI LLM, and Cartesia, Fish Audio, MiniMax and OpenAI
+  `tts-1` TTS. Other providers need your own key, stored as a secret.
+- **Amazon Transcribe and Amazon Polly** need two secrets, the access key ID and
+  the secret access key, plus an AWS region.
+- **Microsoft** ASR and TTS need your Azure region. **MiniMax** needs your group
+  ID when you use your own key.
+- **Changing to a provider with your own key** can take two updates: the agent
+  moves to an Agora managed provider for a moment, then to the one you chose. If
+  the second update fails, the form tells you so that you can fix it and save
+  again.
+- **ARES keywords** are optional names and terms that ARES should recognize more
+  reliably, such as product names. Separate them with commas, up to 128. Empty
+  the field and save to remove them. ARES always uses Agora managed credentials.
+- **Generic HTTP TTS** connects the agent to your own text-to-speech server, if
+  it accepts OpenAI-style speech requests. Enter its public HTTPS address and
+  choose a stored secret as its key; Agora managed credentials do not apply. The
+  model, voice and speed are optional, and the audio format is always `pcm`.
 
 ## Server routes
 
@@ -276,9 +300,18 @@ browser never handles ETags (last write wins).
 | `GET`, `PATCH`, `DELETE` | `/api/v3/{resource}/{id}` | Get, update, or delete one resource (sessions: GET only) |
 | `POST` | `/api/v3/campaigns/{id}/{pause\|resume\|cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a running session |
+| `POST` | `/api/v3/sessions/{id}/speak` | Have the agent say `{text, if_busy?, interruption?}` |
+| `POST` | `/api/v3/sessions/{id}/inject` | Send `{messages, if_busy?, interruption?}` as a user message |
+| `POST` | `/api/v3/sessions/{id}/interrupt` | Stop the current reply (no body) |
 | `POST` | `/api/call` | Place a one-off outbound test call (v3 session) |
 
-The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
+The call panel's **End session** button calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
+
+While a session runs, the call panel shows **Live controls**. **Speak** has the
+agent say your text word for word, up to 512 UTF-8 bytes, after its current
+reply. It works for cascaded agents only. **Interrupt** stops the current reply
+without ending the session. The app has no form for `inject`; call the route
+from your own code to send a user message.
 
 Unknown API mutations return JSON `404` responses. Unknown API GET requests
 return JSON `405` responses.
@@ -302,6 +335,7 @@ return JSON `405` responses.
 │   │   ├── agora-sso.ts                     OAuth and customer profile lookup
 │   │   ├── v3-client.ts                     agora-agents v3 client + error JSON
 │   │   ├── v3-contract.mjs                  v3 route table, ETag writes, call body
+│   │   ├── agent-config.mjs                 agent and campaign form helpers
 │   │   ├── studio-api.ts                    console projects HTTP client
 │   │   ├── env.ts                           required server configuration
 │   │   └── parity-contract.mjs              shared validation helpers
@@ -325,7 +359,7 @@ return JSON `405` responses.
   create an unrestricted forward proxy.
 - Preserve upstream status codes and error bodies from SDK `V3Error`s.
 - Validate outbound call input before starting a session.
-- Keep `agentSessionId` nullable and default missing call status to `STARTING`.
+- Keep `agentSessionId` nullable and default missing call status to `starting`.
 - Keep unknown API handling separate from page rendering.
 - Use bounded external requests and preserve safe logging/redaction.
 - Mock external HTTP boundaries in tests. Unit tests must not require live
@@ -399,19 +433,14 @@ pnpm install --frozen-lockfile
 
 Verify `AGORA_CUSTOMER_ID`, `AGORA_CUSTOMER_SECRET`, and `AGORA_APP_ID`. These
 are server-side values and are different from provider keys stored in secret
-sets. The selected project must have v3 preview access.
+sets.
 
 ### `v3.baseUrl must be an HTTP(S) origin`
 
 `AGORA_AGENTS_V3_BASE_URL` must be an origin such as
-`https://preview.ai.agora.io`, without a path. Remove the line to use the
-default.
-
-For the Platform origins `https://agents.api.agora.io` and
-`https://jp.agents.api.agora.io`, use a build containing the v3 SDK
-[origin routing update](https://github.com/AgoraIO/agora-agents-ts/pull/149).
-The pinned npm alpha adds a preview-only path prefix to those origins.
-Use the preview default with the pinned package.
+`https://agents.api.agora.io`, without a path. Remove the line to use the
+default. The SDK adds the path: `/v1/projects/...` on the default host and
+`/conversational-ai/v1/projects/...` on any other origin.
 
 ### SSO callback fails
 

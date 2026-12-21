@@ -40,7 +40,7 @@ This avoids showing optimistic speech/listen states while transport is degraded.
 
 ## Metrics and Error Streams
 
-Handled signals (agent metrics and agent error events are not delivered on v3 preview sessions; the handlers remain wired):
+Handled signals (agent metrics and agent error events are not delivered on v3 sessions; the handlers remain wired):
 
 - `AGENT_METRICS` for per-stage latency chips.
 - `MESSAGE_ERROR` and `AGENT_ERROR` for surfaced issues.

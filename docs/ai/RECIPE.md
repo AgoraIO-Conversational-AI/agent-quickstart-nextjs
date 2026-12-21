@@ -35,7 +35,7 @@ This base recipe provides a copyable browser voice-agent starter with:
 - browser RTC audio and RTM event transport
 - server-side token, invite, stop, and optional custom LLM routes
 - managed default STT, LLM, and TTS provider configuration
-- pre-call, in-call, transcript, metrics, and connection-status UI (agent metrics and agent error events are not delivered on v3 preview sessions)
+- pre-call, in-call, transcript, metrics, and connection-status UI (agent metrics and agent error events are not delivered on v3 sessions)
 
 ## Baseline Implementation Guidance
 

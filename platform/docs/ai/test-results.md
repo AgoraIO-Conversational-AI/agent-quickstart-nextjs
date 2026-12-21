@@ -1,5 +1,15 @@
 # Documentation validation notes
 
+## 2026-12-21 — Studio update
+
+All 38 tests, lint, typecheck and the production build passed on SDK commit `516d531`. In a browser against a local mock API, an agent update sent only the changed fields, cleared ARES keywords and a saved endpoint, and Speak, Interrupt and a failed End session showed their results. No calls were placed.
+
+Against the production API, temporary agents were saved with every ASR, LLM and TTS provider the form offers, with your own key and, where offered, with Agora managed credentials. Replacing a key, changing providers, switching to managed and back, editing an SDK-saved model and clearing keywords also passed. The keys were placeholders, so this checks that agents save, not that the providers answer.
+
+## 2026-12-21 — SDK 3.0.0
+
+All 14 tests, lint, typecheck and the production build passed on SDK commit `516d531`. Mocked HTTP verified the session paths on the default host and on another origin. No calls were placed.
+
 ## 2026-12-18 — Session stop
 
 All 13 tests, lint and the production build passed on SDK commit `eb63537`. Mocked HTTP verified Basic authentication, session start, retrieval and the bodyless `:stop` action. The client now exposes resources directly.

@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ExpiresIn } from 'agora-agents';
+import { ExpiresIn, V3ValidationError } from 'agora-agents';
 import { ClientStartRequest, AgentResponse } from '@/types/conversation';
-import { DEFAULT_AGENT_UID } from '@/lib/agora';
+import {
+  DEFAULT_AGENT_UID,
+  isChannelTooLong,
+  isUidTooLarge,
+  MAX_CHANNEL_BYTES,
+  MAX_RTC_UID,
+} from '@/lib/agora';
 import { buildAgent, createClient } from '@/lib/rtc-agent';
 
 export async function POST(request: NextRequest) {
@@ -10,6 +16,18 @@ export async function POST(request: NextRequest) {
     if (!channel_name || !requester_id) {
       return NextResponse.json(
         { error: 'channel_name and requester_id are required' },
+        { status: 400 },
+      );
+    }
+    if (isChannelTooLong(channel_name)) {
+      return NextResponse.json(
+        { error: `channel_name must not exceed ${MAX_CHANNEL_BYTES} bytes` },
+        { status: 400 },
+      );
+    }
+    if (isUidTooLarge(requester_id)) {
+      return NextResponse.json(
+        { error: `requester_id must not exceed ${MAX_RTC_UID}` },
         { status: 400 },
       );
     }
@@ -39,9 +57,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       agent_id: sessionId,
       create_ts: Math.floor(Date.now() / 1000),
-      state: 'RUNNING',
+      state: session.status,
     } as AgentResponse);
   } catch (error) {
+    // The SDK rejects invalid input before it sends a request.
+    if (error instanceof V3ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error('Error starting conversation:', error);
     return NextResponse.json(
       {

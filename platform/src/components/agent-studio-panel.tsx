@@ -1,6 +1,6 @@
 "use client";
 
-import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, type ProviderConfigValues } from "@/components/provider-config-fields";
+import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, withManagedModel, type ProviderConfigValues } from "@/components/provider-config-fields";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -37,6 +37,22 @@ import { Label } from "@/components/ui/label";
 import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
+import {
+  agentUpdate,
+  campaignContactsFromText,
+  checkStage,
+  credentialFields,
+  llmFormValues,
+  llmStage,
+  llmVendorFromSaved,
+  MAX_ARES_KEYWORDS,
+  MAX_HISTORY,
+  ownKeyCredential,
+  supportsManaged,
+  ttsFormParams,
+  ttsStage,
+  withoutOwnKeySettings,
+} from "@/lib/agent-config.mjs";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -105,96 +121,25 @@ type CampaignContact = {
   values?: Record<string, string>;
 };
 
-function parseCsvRows(value: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-    if (character === '"') {
-      if (quoted && value[index + 1] === '"') {
-        field += '"';
-        index += 1;
-      } else {
-        quoted = !quoted;
-      }
-    } else if (character === "," && !quoted) {
-      row.push(field.trim());
-      field = "";
-    } else if ((character === "\n" || character === "\r") && !quoted) {
-      if (character === "\r" && value[index + 1] === "\n") index += 1;
-      row.push(field.trim());
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += character;
-    }
-  }
-
-  row.push(field.trim());
-  if (row.some(Boolean)) rows.push(row);
-  return rows;
-}
-
-function campaignContactsFromText(value: string): CampaignContact[] {
-  const rows = parseCsvRows(value);
-  if (rows.length === 0) return [];
-
-  const headers = rows[0].map((header) =>
-    header.replace(/^\uFEFF/, "").trim(),
-  );
-  const normalizedHeaders = headers.map((header) => header.toLowerCase());
-  const phoneIndex = normalizedHeaders.indexOf("phone_number");
-
-  if (phoneIndex >= 0) {
-    return rows.slice(1).map((values, index) => {
-      const phone = values[phoneIndex]?.trim() || "";
-      if (!isValidPhoneNumber(phone)) {
-        throw new Error(`CSV row ${index + 2} has an invalid phone_number.`);
-      }
-      // Extra columns become per-contact values for the agent's declared variables.
-      const contactValues = Object.fromEntries(
-        headers.flatMap((header, columnIndex) => {
-          const cell = values[columnIndex]?.trim();
-          return header && cell && columnIndex !== phoneIndex
-            ? [[normalizedHeaders[columnIndex], cell]]
-            : [];
-        }),
-      );
-      return Object.keys(contactValues).length > 0
-        ? { phone, values: contactValues }
-        : { phone };
-    });
-  }
-
-  return rows.map((values, index) => {
-    const first = values[0]?.trim() || "";
-    const second = values[1]?.trim() || "";
-    const phone = isValidPhoneNumber(second) ? second : first;
-    if (!isValidPhoneNumber(phone)) {
-      throw new Error(`Recipient row ${index + 1} has an invalid phone number.`);
-    }
-    return phone === second && first
-      ? { phone, values: { contact_name: first } }
-      : { phone };
-  });
-}
-
 type ProviderKind = "asr" | "llm" | "tts";
 
 // A provider credential choice is "managed", "keep" (an existing write-only BYOK
 // credential on a saved agent), or a `$secrets.<set>.<key>` reference.
 const MANAGED_CREDENTIAL = "managed";
 const KEEP_CREDENTIAL = "keep";
+const NO_SECOND_SECRETS: Record<ProviderKind, string> = { asr: "", llm: "", tts: "" };
 const SECRET_NAME_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
 
 function secretKeys(set: SecretSetSummary): string[] {
   return (set.keys || [])
     .map((entry) => (typeof entry === "string" ? entry : entry.key || ""))
     .filter(Boolean);
+}
+
+// A fresh key per save. Browsers offer randomUUID only on localhost and HTTPS.
+function idempotencyHeaders(): Record<string, string> {
+  const key = crypto.randomUUID?.();
+  return key ? { "Idempotency-Key": key } : {};
 }
 
 function secretReferences(sets: SecretSetSummary[]): string[] {
@@ -204,11 +149,14 @@ function secretReferences(sets: SecretSetSummary[]): string[] {
 }
 
 function credentialFromChoice(
+  kind: ProviderKind,
+  vendor: string,
   choice: string,
+  secondSecret: string,
 ): Record<string, unknown> | undefined {
   if (choice === KEEP_CREDENTIAL) return undefined;
   if (choice === MANAGED_CREDENTIAL) return { mode: "managed" };
-  return { mode: "byok", fields: { api_key: choice } };
+  return ownKeyCredential(kind, vendor, [choice, secondSecret]);
 }
 
 function choiceFromCredential(value: unknown): string {
@@ -221,25 +169,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// JSON merge patch from the loaded agent to the edited one: keys that were
-// removed become null. Write-only credentials are never cleared implicitly.
-function mergePatch(
-  previous: unknown,
-  next: Record<string, unknown>,
-): Record<string, unknown> {
-  const patch: Record<string, unknown> = { ...next };
-  if (!isRecord(previous)) return patch;
-  for (const [key, value] of Object.entries(previous)) {
-    if (key === "credential") continue;
-    const nextValue = next[key];
-    if (!(key in next)) {
-      if (value !== null && value !== undefined) patch[key] = null;
-    } else if (isRecord(value) && isRecord(nextValue)) {
-      patch[key] = mergePatch(value, nextValue);
-    }
-  }
-  return patch;
-}
+// Defaults for new agents. The form does not show these, so updates leave them alone.
+const SPEECH_DEFAULTS = {
+  turn_detection: {
+    start_of_speech: { type: "vad", prefix_padding_ms: 800 },
+    end_of_speech: { type: "vad", silence_duration_ms: 480 },
+    interruption: { mode: "start_of_speech" },
+  },
+  silence_config: {
+    enabled: true,
+    action: "think",
+    content: "politely ask if the user is still online",
+    timeout_ms: 10000,
+  },
+};
 
 const DEFAULT_VARIABLES = {
   call_outcome: {
@@ -287,21 +230,11 @@ const LLM_VENDORS = alphabetizeProviders([
   { value: "custom", label: "Custom · OpenAI compatible" },
   { value: "dify", label: "Dify" },
   { value: "gemini", label: "Google Gemini" },
-  { value: "google", label: "Google Vertex AI" },
+  { value: "vertexai", label: "Google Vertex AI" },
   { value: "groq", label: "Groq" },
   { value: "openai", label: "OpenAI" },
   { value: "xai", label: "xAI · Grok" },
 ]);
-
-const LLM_STYLES: Record<string, string> = {
-  azure: "openai",
-  gemini: "gemini",
-  google: "gemini",
-  anthropic: "anthropic",
-  amazon: "bedrock",
-  dify: "dify",
-  custom: "openai",
-};
 
 const TTS_VENDORS = alphabetizeProviders([
   { value: "amazon", label: "Amazon Polly" },
@@ -309,8 +242,8 @@ const TTS_VENDORS = alphabetizeProviders([
   { value: "deepgram", label: "Deepgram" },
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "fishaudio", label: "Fish Audio" },
+  { value: "generic_http", label: "Generic HTTP · OpenAI TTS compatible" },
   { value: "google", label: "Google" },
-  { value: "humeai", label: "Hume AI" },
   { value: "microsoft", label: "Microsoft Azure" },
   { value: "minimax", label: "MiniMax" },
   { value: "murf", label: "Murf" },
@@ -393,6 +326,41 @@ function localDateTimePlusHours(value: string, hours: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+// Phone calls only: the API can end a call when the caller says goodbye.
+function HangUpOnGoodbyeField({
+  id,
+  checked,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex w-full items-start gap-3 text-left">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        aria-describedby={`${id}-help`}
+        className="mt-0.5 size-4"
+      />
+      <div className="space-y-1">
+        <label htmlFor={id} className="text-sm">
+          Hang up when the caller says goodbye
+        </label>
+        <p id={`${id}-help`} className="text-muted-foreground text-xs">
+          The agent ends the call when the caller says goodbye or asks to hang up.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function AgentStudioPanel({
   stage,
   onStageChange,
@@ -406,6 +374,8 @@ export function AgentStudioPanel({
   onTestDestinationChange,
   onTestCall,
   testCallLoading,
+  hangUpOnGoodbye,
+  onHangUpOnGoodbyeChange,
 }: {
   stage: StudioWorkflowStage;
   onStageChange: (stage: StudioWorkflowStage) => void;
@@ -423,6 +393,8 @@ export function AgentStudioPanel({
   onTestDestinationChange: (phoneNumber: string) => void;
   onTestCall: (event: FormEvent<HTMLFormElement>) => void;
   testCallLoading: boolean;
+  hangUpOnGoodbye: boolean;
+  onHangUpOnGoodbyeChange: (hangUp: boolean) => void;
 }) {
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const initialRefreshStartedRef = useRef(false);
@@ -441,8 +413,11 @@ export function AgentStudioPanel({
   const [agentFormDirty, setAgentFormDirty] = useState(false);
   const [agentActionsAtRest, setAgentActionsAtRest] = useState(false);
   const agentActionsAnchorRef = useRef<HTMLDivElement | null>(null);
-  // The saved agent as last loaded; updates are sent as a merge patch against it.
+  // The saved agent as last loaded, and the form body it produced before any edit.
+  // Updates send only the difference between that body and the edited form.
   const loadedAgentRef = useRef<Record<string, unknown> | null>(null);
+  const loadedFormRef = useRef<Record<string, unknown> | null>(null);
+  const [loadedAgentVersion, setLoadedAgentVersion] = useState(0);
   const [savingCampaign, setSavingCampaign] = useState(false);
   const [campaignActionId, setCampaignActionId] = useState("");
   const [testAgentPickerOpen, setTestAgentPickerOpen] = useState(false);
@@ -450,9 +425,12 @@ export function AgentStudioPanel({
   const [createdCampaign, setCreatedCampaign] =
     useState<CampaignConfirmation | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
+  // Changing the stage clears the notice; this one is shown on the next stage instead.
+  const nextStageNoticeRef = useRef<Notice>(null);
   const [noticeCollapsed, setNoticeCollapsed] = useState(false);
   const [secretDialog, setSecretDialog] = useState<{
     kind?: ProviderKind;
+    second?: boolean;
   } | null>(null);
   const [secretManagerOpen, setSecretManagerOpen] = useState(false);
   const secretDialogReturnToManagerRef = useRef(false);
@@ -501,6 +479,8 @@ export function AgentStudioPanel({
   const [asrCredential, setAsrCredential] = useState(MANAGED_CREDENTIAL);
   const [llmCredential, setLlmCredential] = useState("");
   const [ttsCredential, setTtsCredential] = useState("");
+  // Amazon ASR and TTS take two secrets; the credential state above holds the first.
+  const [secondSecrets, setSecondSecrets] = useState(NO_SECOND_SECRETS);
 
   const [campaignName, setCampaignName] = useState("Follow-up campaign");
   const [recipients, setRecipients] = useState("");
@@ -521,12 +501,13 @@ export function AgentStudioPanel({
     kind?: ProviderKind,
     vendor?: string,
     returnToManager = false,
+    second = false,
   ) {
     secretDialogReturnToManagerRef.current = returnToManager;
-    setSecretDialog({ kind });
+    setSecretDialog({ kind, second });
     setSecretSetName(secretSets[0]?.name || "providers");
     setSecretKeyName(
-      vendor ? `${vendor}_${kind}_key`.replace(/[^A-Za-z0-9_]/g, "_") : "",
+      vendor ? `${vendor}_${kind}_${second ? "secret" : "key"}`.replace(/[^A-Za-z0-9_]/g, "_") : "",
     );
     setSecretValue("");
   }
@@ -664,6 +645,7 @@ export function AgentStudioPanel({
 
   const resetAgentDetailsState = useCallback((blank = false) => {
     loadedAgentRef.current = null;
+    loadedFormRef.current = null;
     setAgentName(blank ? "" : "Outbound concierge");
     setSystemPrompt(
       blank
@@ -692,6 +674,7 @@ export function AgentStudioPanel({
     setTtsParamsJson(JSON.stringify(DEFAULT_MINIMAX_PARAMS, null, 2));
     setTtsProviderValues(defaultProviderValues("tts", "minimax"));
     setTtsCredential("");
+    setSecondSecrets(NO_SECOND_SECRETS);
   }, []);
 
   const applyAgentDetails = useCallback(
@@ -703,6 +686,9 @@ export function AgentStudioPanel({
         variables: detail.variables ?? null,
         pipeline: detail.pipeline ?? null,
       };
+      setSecondSecrets(NO_SECOND_SECRETS);
+      loadedFormRef.current = null;
+      setLoadedAgentVersion((version) => version + 1);
       setAgentName(name);
       setSystemPrompt(detail.instructions || "");
       setGreetingMessage(detail.greeting?.text || "");
@@ -711,27 +697,37 @@ export function AgentStudioPanel({
       if (!isRecord(pipeline)) return;
 
       const asr = nestedRecord(pipeline, ["asr"]);
-      setAsrVendor(nestedString(asr, ["vendor"]) || "ares");
+      const configuredAsrVendor = nestedString(asr, ["vendor"]) || "ares";
+      const loadedAsrParams = nestedRecord(asr, ["params"]);
+      setAsrVendor(configuredAsrVendor);
       setAsrLanguage(
         nestedString(asr, ["language"]) ||
           nestedString(asr, ["params", "language"]) ||
           "en-US",
       );
-      setAsrParamsJson(providerParamsJson(nestedRecord(asr, ["params"])));
+      setAsrParamsJson(providerParamsJson(loadedAsrParams));
+      setAsrProviderValues(
+        providerValuesFromParams("asr", configuredAsrVendor, loadedAsrParams),
+      );
       setAsrCredential(choiceFromCredential(asr.credential));
 
       const llm = nestedRecord(pipeline, ["llm"]);
-      const configuredLlmVendor = nestedString(llm, ["vendor"]) || "openai";
+      const configuredLlmVendor = llmVendorFromSaved(nestedString(llm, ["vendor"]) || "openai");
       setLlmVendor(configuredLlmVendor);
       setLlmProviderValues(
-        providerValuesFromParams("llm", configuredLlmVendor, llm),
+        providerValuesFromParams("llm", configuredLlmVendor, llmFormValues(llm)),
       );
       if (typeof llm.max_history === "number") setMaxHistory(llm.max_history);
       setLlmCredential(choiceFromCredential(llm.credential));
 
       const tts = nestedRecord(pipeline, ["tts"]);
-      setTtsVendor(nestedString(tts, ["vendor"]) || "minimax");
-      setTtsParamsJson(providerParamsJson(nestedRecord(tts, ["params"])));
+      const configuredTtsVendor = nestedString(tts, ["vendor"]) || "minimax";
+      const loadedTtsParams = ttsFormParams(tts);
+      setTtsVendor(configuredTtsVendor);
+      setTtsParamsJson(providerParamsJson(loadedTtsParams));
+      setTtsProviderValues(
+        providerValuesFromParams("tts", configuredTtsVendor, loadedTtsParams),
+      );
       setTtsModel(
         nestedString(tts, ["params", "model"]) ||
           nestedString(tts, ["params", "model_id"]),
@@ -742,7 +738,8 @@ export function AgentStudioPanel({
   );
 
   useEffect(() => {
-    setNotice(null);
+    setNotice(nextStageNoticeRef.current);
+    nextStageNoticeRef.current = null;
   }, [stage]);
 
   useEffect(() => {
@@ -761,7 +758,15 @@ export function AgentStudioPanel({
     let cancelled = false;
     void v3Fetch<AgentSummary>(`agents/${encodeURIComponent(selectedAgentId)}`)
       .then((detail) => {
-        if (!cancelled) applyAgentDetails(detail);
+        if (cancelled) return;
+        applyAgentDetails(detail);
+        if (detail.pipeline?.mode === "realtime") {
+          setNotice({
+            kind: "warning",
+            message:
+              "This agent uses a realtime (speech-to-speech) pipeline. The studio edits cascaded pipelines, so changing its ASR, LLM or TTS settings here switches it to cascaded.",
+          });
+        }
       })
       .catch((error) => {
         if (!cancelled) {
@@ -839,6 +844,8 @@ export function AgentStudioPanel({
       } else {
         await v3Fetch("secrets", {
           method: "POST",
+          // A new key per save, so a retried request cannot create the set twice.
+          headers: idempotencyHeaders(),
           body: JSON.stringify({
             name: setName,
             secrets: { [keyName]: secretValue },
@@ -846,7 +853,10 @@ export function AgentStudioPanel({
         });
       }
       const reference = `$secrets.${setName}.${keyName}`;
-      if (secretDialog.kind === "asr") setAsrCredential(reference);
+      if (secretDialog.kind && secretDialog.second) {
+        const kind = secretDialog.kind;
+        setSecondSecrets((current) => ({ ...current, [kind]: reference }));
+      } else if (secretDialog.kind === "asr") setAsrCredential(reference);
       else if (secretDialog.kind === "llm") setLlmCredential(reference);
       else if (secretDialog.kind === "tts") setTtsCredential(reference);
       closeSecretDialog();
@@ -933,13 +943,19 @@ export function AgentStudioPanel({
     }
   }
 
-  function buildAgentBody(): Record<string, unknown> {
-    const usable = (choice: string) =>
-      Boolean(choice) && (choice !== KEEP_CREDENTIAL || Boolean(selectedAgentId));
+  function buildAgentBody({ validate = true } = {}): Record<string, unknown> & {
+    pipeline: Record<string, unknown>;
+  } {
+    const usable = (kind: ProviderKind, vendor: string, choice: string) => {
+      if (choice === KEEP_CREDENTIAL) return Boolean(selectedAgentId);
+      if (choice === MANAGED_CREDENTIAL) return true;
+      return Boolean(choice) && (credentialFields(kind, vendor).length < 2 || Boolean(secondSecrets[kind]));
+    };
     if (
-      !usable(llmCredential) ||
-      (asrVendor !== "ares" && !usable(asrCredential)) ||
-      !usable(ttsCredential)
+      validate &&
+      (!usable("llm", llmVendor, llmCredential) ||
+        (asrVendor !== "ares" && !usable("asr", asrVendor, asrCredential)) ||
+        !usable("tts", ttsVendor, ttsCredential))
     ) {
       throw new Error(
         "Choose Agora managed or a stored secret for every provider.",
@@ -956,68 +972,40 @@ export function AgentStudioPanel({
       throw new Error("Variables must be a JSON object.");
     }
 
-    let asrParams = parseProviderParams(asrParamsJson, "ASR");
-    let ttsParams = parseProviderParams(ttsParamsJson, "TTS");
-    const documentedAsrParams = buildProviderParams(
+    // Start from the loaded params so provider settings without a field are kept.
+    const asrParams = buildProviderParams(
       "asr",
       asrVendor,
       asrProviderValues,
       asrLanguage,
+      parseProviderParams(asrParamsJson, "ASR"),
     );
-    const llmConfig = buildProviderParams(
-      "llm",
-      llmVendor,
-      llmProviderValues,
-    );
-    const documentedTtsParams = buildProviderParams(
+    if (asrVendor === "deepgram" && !("model" in asrParams)) {
+      asrParams.model = "nova-3";
+    }
+    const llmConfig = buildProviderParams("llm", llmVendor, llmProviderValues);
+    const ttsParams = buildProviderParams(
       "tts",
       ttsVendor,
       ttsProviderValues,
+      undefined,
+      parseProviderParams(ttsParamsJson, "TTS"),
     );
-    asrParams = {
-      ...asrParams,
-      ...documentedAsrParams,
-      ...(asrVendor === "deepgram" &&
-      !("model" in documentedAsrParams)
-        ? { model: "nova-3" }
-        : {}),
-    };
-    ttsParams = {
-      ...ttsParams,
-      ...documentedTtsParams,
-      ...(Object.keys(documentedTtsParams).length === 0 && ttsModel.trim()
-        ? { model: ttsModel.trim() }
-        : {}),
-    };
-
-    // v3 LLM input has typed url/model/style/headers/params; vendor extras go in params.
-    const llmParams: Record<string, unknown> = isRecord(llmConfig.params)
-      ? { ...llmConfig.params }
-      : {};
-    const llm: Record<string, unknown> = {
-      vendor: llmVendor,
-      ...(LLM_STYLES[llmVendor] ? { style: LLM_STYLES[llmVendor] } : {}),
-      max_history: maxHistory,
-      failure_message: "Please hold on a second.",
-    };
-    for (const [key, value] of Object.entries(llmConfig)) {
-      if (key === "params") continue;
-      if (key === "url" || key === "model") {
-        llm[key] = value;
-      } else if (key === "headers") {
-        llm.headers = parseProviderParams(String(value), "LLM headers");
-      } else {
-        llmParams[key] = value;
-      }
+    if (Object.keys(ttsParams).length === 0 && ttsModel.trim()) {
+      ttsParams.model = ttsModel.trim();
     }
-    if (Object.keys(llmParams).length > 0) llm.params = llmParams;
 
     const withCredential = (
-      config: Record<string, unknown>,
+      kind: ProviderKind,
+      config: Record<string, unknown> & { vendor: string },
       choice: string,
-    ) => {
-      const credential = credentialFromChoice(choice);
-      return credential ? { ...config, credential } : config;
+    ): Record<string, unknown> => {
+      const credential = credentialFromChoice(kind, config.vendor, choice, secondSecrets[kind]);
+      const stage = credential
+        ? { ...(choice === MANAGED_CREDENTIAL ? withoutOwnKeySettings(config) : config), credential }
+        : config;
+      if (validate) checkStage(kind, stage);
+      return stage;
     };
 
     const greeting = greetingMessage.trim();
@@ -1028,40 +1016,36 @@ export function AgentStudioPanel({
       variables,
       pipeline: {
         mode: "cascaded",
-        asr:
-          asrVendor === "ares"
-            ? {
-                vendor: "ares",
-                language: asrLanguage.trim(),
-                credential: { mode: "managed" },
-              }
-            : withCredential(
-                {
-                  vendor: asrVendor,
-                  language: asrLanguage.trim(),
-                  params: asrParams,
-                },
-                asrCredential,
-              ),
-        llm: withCredential(llm, llmCredential),
-        tts: withCredential(
-          { vendor: ttsVendor, params: ttsParams },
-          ttsCredential,
+        asr: withCredential(
+          "asr",
+          { vendor: asrVendor, language: asrLanguage.trim(), params: asrParams },
+          asrVendor === "ares" ? MANAGED_CREDENTIAL : asrCredential,
         ),
-        turn_detection: {
-          start_of_speech: { type: "vad", prefix_padding_ms: 800 },
-          end_of_speech: { type: "vad", silence_duration_ms: 480 },
-          interruption: { mode: "start_of_speech" },
-        },
-        silence_config: {
-          enabled: true,
-          action: "think",
-          content: "politely ask if the user is still online",
-          timeout_ms: 10000,
-        },
+        llm: withCredential(
+          "llm",
+          {
+            ...llmStage(llmVendor, {
+              ...llmConfig,
+              ...(typeof llmConfig.headers === "string"
+                ? { headers: parseProviderParams(llmConfig.headers, "LLM headers") }
+                : {}),
+            }),
+            max_history: maxHistory,
+            failure_message: "Please hold on a second.",
+          },
+          llmCredential,
+        ),
+        tts: withCredential("tts", ttsStage(ttsVendor, ttsParams), ttsCredential),
       },
     };
   }
+
+  useEffect(() => {
+    if (!loadedAgentRef.current) return;
+    loadedFormRef.current = buildAgentBody({ validate: false });
+    // Snapshot the form once per load, not on every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedAgentVersion]);
 
   async function saveAgent(event: FormEvent) {
     event.preventDefault();
@@ -1072,7 +1056,7 @@ export function AgentStudioPanel({
       return;
     }
 
-    let body: Record<string, unknown>;
+    let body: ReturnType<typeof buildAgentBody>;
     try {
       body = buildAgentBody();
     } catch (error) {
@@ -1085,6 +1069,7 @@ export function AgentStudioPanel({
       return;
     }
     if (body.greeting === null) delete body.greeting;
+    body.pipeline = { ...body.pipeline, ...SPEECH_DEFAULTS };
 
     setSavingAgent(true);
     try {
@@ -1119,11 +1104,39 @@ export function AgentStudioPanel({
     setSavingAgent(true);
     setNotice(null);
     try {
-      const patch = mergePatch(loadedAgentRef.current, buildAgentBody());
-      const updated = await v3Fetch<AgentSummary>(
-        `agents/${encodeURIComponent(selectedAgentId)}`,
-        { method: "PATCH", body: JSON.stringify(patch) },
-      );
+      if (!loadedAgentRef.current || !loadedFormRef.current) {
+        throw new Error("The agent has not finished loading. Reload the page and try again.");
+      }
+      const { interim, patch } = agentUpdate({
+        saved: loadedAgentRef.current,
+        baseline: loadedFormRef.current,
+        next: buildAgentBody(),
+        speechDefaults: SPEECH_DEFAULTS,
+      });
+      if (Object.keys(patch).length === 0) {
+        setAgentFormDirty(false);
+        setNotice({ kind: "success", placement, message: "No changes to save." });
+        return;
+      }
+      const send = (body: Record<string, unknown>) =>
+        v3Fetch<AgentSummary>(`agents/${encodeURIComponent(selectedAgentId)}`, {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        });
+      if (interim) {
+        // The next save must start from this state if the second request fails.
+        const moved = await send(interim.patch);
+        loadedAgentRef.current = { ...loadedAgentRef.current, pipeline: moved.pipeline ?? null };
+        loadedFormRef.current = interim.baseline;
+      }
+      const updated = await send(patch).catch((error: unknown) => {
+        if (!interim) throw error;
+        const reason = error instanceof Error ? error.message : "Could not update agent.";
+        const stages = interim.stages.map((stage) => stage.toUpperCase()).join(" and ");
+        throw new Error(
+          `${reason.replace(/\.?$/, ".")} The new ${stages} provider was not saved, and this agent uses an Agora managed one for now. Fix the problem and save again.`,
+        );
+      });
       if (updated && typeof updated.agent_id === "string") {
         applyAgentDetails(updated);
       }
@@ -1222,7 +1235,7 @@ export function AgentStudioPanel({
     setNotice(null);
     try {
       const contents = await file.text();
-      const contacts = campaignContactsFromText(contents);
+      const contacts = campaignContactsFromText(contents, isValidPhoneNumber);
       if (contacts.length === 0) {
         throw new Error("The CSV does not contain any recipients.");
       }
@@ -1245,7 +1258,7 @@ export function AgentStudioPanel({
     setCreatedCampaign(null);
     let contacts: CampaignContact[];
     try {
-      contacts = campaignContactsFromText(recipients);
+      contacts = campaignContactsFromText(recipients, isValidPhoneNumber);
     } catch (error) {
       setNotice({
         kind: "error",
@@ -1279,10 +1292,15 @@ export function AgentStudioPanel({
     try {
       const created = await v3Fetch<Partial<CampaignSummary>>("campaigns", {
         method: "POST",
+        headers: idempotencyHeaders(),
         body: JSON.stringify({
           name: campaignName.trim(),
           agent_id: selectedAgentId,
-          transport: { type: "telephony", from: selectedPhoneNumberId },
+          transport: {
+            type: "telephony",
+            from: [selectedPhoneNumberId],
+            call_policy: { end_call: { on_user_request: hangUpOnGoodbye } },
+          },
           contacts,
           schedule: startImmediately
             ? { mode: "immediate" }
@@ -1384,6 +1402,13 @@ export function AgentStudioPanel({
       onAgentChange("");
       setAgentFormDirty(false);
       setCreatingAgent(true);
+      if (detail.pipeline?.mode === "realtime") {
+        nextStageNoticeRef.current = {
+          kind: "warning",
+          message:
+            "This agent uses a realtime (speech-to-speech) pipeline, which cannot be copied because its provider key cannot be read back. This copy is a cascaded agent with default ASR, LLM and TTS settings.",
+        };
+      }
       onStageChange("agent");
       window.setTimeout(() => {
         document
@@ -1971,6 +1996,17 @@ export function AgentStudioPanel({
                       : type === "tts"
                         ? ttsVendor
                         : llmVendor;
+                  const chooseCredential = (choice: string) => {
+                    setter(choice);
+                    if (choice !== MANAGED_CREDENTIAL) return;
+                    const setValues =
+                      type === "asr"
+                        ? setAsrProviderValues
+                        : type === "llm"
+                          ? setLlmProviderValues
+                          : setTtsProviderValues;
+                    setValues((values) => withManagedModel(type, vendor, values));
+                  };
                   const providerControl =
                     type === "llm" ? (
                       <div className="flex items-center gap-3 border-b border-border/70 pb-4">
@@ -1982,6 +2018,7 @@ export function AgentStudioPanel({
                           onChange={(event) => {
                             const nextVendor = event.target.value;
                             setLlmVendor(nextVendor);
+                            setSecondSecrets((current) => ({ ...current, llm: "" }));
                             setLlmCredential("");
                             setLlmProviderValues(defaultProviderValues("llm", nextVendor));
                           }}
@@ -2003,6 +2040,7 @@ export function AgentStudioPanel({
                           onChange={(event) => {
                             const nextVendor = event.target.value;
                             setAsrVendor(nextVendor);
+                            setSecondSecrets((current) => ({ ...current, asr: "" }));
                             setAsrCredential(nextVendor === "ares" ? MANAGED_CREDENTIAL : "");
                             setAsrParamsJson("{}");
                             setAsrProviderValues(defaultProviderValues("asr", nextVendor));
@@ -2025,6 +2063,7 @@ export function AgentStudioPanel({
                           onChange={(event) => {
                             const nextVendor = event.target.value;
                             setTtsVendor(nextVendor);
+                            setSecondSecrets((current) => ({ ...current, tts: "" }));
                             setTtsCredential("");
                             setTtsModel("");
                             setTtsProviderValues(defaultProviderValues("tts", nextVendor));
@@ -2035,6 +2074,11 @@ export function AgentStudioPanel({
                             );
                           }}
                         >
+                          {ttsVendor === "humeai" && (
+                            <option value="humeai" disabled>
+                              Hume AI · no longer supported
+                            </option>
+                          )}
                           {TTS_VENDORS.map((option) => (
                             <option key={option.value} value={option.value}>
                               {option.label}
@@ -2065,11 +2109,12 @@ export function AgentStudioPanel({
                         id="llmMaxHistory"
                         type="number"
                         min={1}
+                        max={MAX_HISTORY}
                         step={1}
                         value={maxHistory}
                         onChange={(event) =>
                           setMaxHistory(
-                            Math.max(1, Number.parseInt(event.target.value, 10) || 1),
+                            Math.min(MAX_HISTORY, Math.max(1, Number.parseInt(event.target.value, 10) || 1)),
                           )
                         }
                       />
@@ -2078,21 +2123,34 @@ export function AgentStudioPanel({
                   const moduleControl =
                     type === "asr" ? (
                       asrVendor === "ares" ? (
-                        <div className="max-w-sm space-y-2">
-                          <Label htmlFor="asrLanguage">Language</Label>
-                          <Input
-                            id="asrLanguage"
-                            value={asrLanguage}
-                            onChange={(event) => setAsrLanguage(event.target.value)}
-                            placeholder="en-US"
-                            required
+                        <div className="space-y-4">
+                          <div className="max-w-sm space-y-2">
+                            <Label htmlFor="asrLanguage">Language</Label>
+                            <Input
+                              id="asrLanguage"
+                              value={asrLanguage}
+                              onChange={(event) => setAsrLanguage(event.target.value)}
+                              placeholder="en-US"
+                              required
+                            />
+                          </div>
+                          <ProviderConfigFields
+                            kind="asr"
+                            managed
+                            vendor={asrVendor}
+                            values={asrProviderValues}
+                            onChange={setAsrProviderValues}
                           />
+                          <p className="text-muted-foreground text-xs">
+                            Optional. Names and terms ARES should listen for, separated by commas, up to {MAX_ARES_KEYWORDS}.
+                          </p>
                         </div>
                       ) : (
                         <div className="space-y-4">
                           <div className="grid gap-4 sm:grid-cols-2">
                             <ProviderConfigFields
                               kind="asr"
+                              managed={asrCredential === MANAGED_CREDENTIAL}
                               vendor={asrVendor}
                               values={asrProviderValues}
                               onChange={setAsrProviderValues}
@@ -2107,6 +2165,7 @@ export function AgentStudioPanel({
                           <div className="grid gap-4 border-t border-border/70 pt-4">
                             <ProviderConfigFields
                               kind="asr"
+                              managed={asrCredential === MANAGED_CREDENTIAL}
                               vendor={asrVendor}
                               values={asrProviderValues}
                               onChange={setAsrProviderValues}
@@ -2118,6 +2177,7 @@ export function AgentStudioPanel({
                     ) : type === "llm" ? (
                       <ProviderConfigFields
                         kind="llm"
+                        managed={llmCredential === MANAGED_CREDENTIAL}
                         vendor={llmVendor}
                         values={llmProviderValues}
                         onChange={setLlmProviderValues}
@@ -2125,7 +2185,7 @@ export function AgentStudioPanel({
                       />
                     ) : (
                       <div className="space-y-4">
-                        <ProviderConfigFields kind="tts" vendor={ttsVendor} values={ttsProviderValues} onChange={setTtsProviderValues} />
+                        <ProviderConfigFields kind="tts" managed={ttsCredential === MANAGED_CREDENTIAL} vendor={ttsVendor} values={ttsProviderValues} onChange={setTtsProviderValues} />
                       </div>
                     );
                   return (
@@ -2137,39 +2197,63 @@ export function AgentStudioPanel({
                       {moduleControl}
                       {!(type === "asr" && asrVendor === "ares") && (
                       <div className="space-y-3 border-t border-border pt-3">
-                        <Label htmlFor={`${type}Credential`}>Credential</Label>
-                        <select
-                          id={`${type}Credential`}
-                          className={selectClass}
-                          value={value}
-                          onChange={(event) => setter(event.target.value)}
-                          required
-                        >
-                          <option value="">Select a credential</option>
-                          {value === KEEP_CREDENTIAL && (
-                            <option value={KEEP_CREDENTIAL}>
-                              Keep the saved BYOK credential
-                            </option>
-                          )}
-                          <option value={MANAGED_CREDENTIAL}>Agora managed</option>
-                          {secretOptions.map((reference) => (
-                            <option key={reference} value={reference}>
-                              {reference}
-                            </option>
-                          ))}
-                        </select>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openSecretDialog(type, vendor)}
-                        >
-                          <KeyRound /> Store a {vendor} key as a secret
-                        </Button>
+                        {credentialFields(type, vendor)
+                          .slice(0, value.startsWith("$secrets.") ? undefined : 1)
+                          .map((field, index, shown) => {
+                            const second = index > 0;
+                            const id = second ? `${type}SecondSecret` : `${type}Credential`;
+                            return (
+                              <div className="space-y-3" key={field}>
+                                <Label htmlFor={id}>
+                                  {shown.length > 1
+                                    ? second ? "Secret access key" : "Access key ID"
+                                    : "Credential"}
+                                </Label>
+                                <select
+                                  id={id}
+                                  className={selectClass}
+                                  value={second ? secondSecrets[type] : value}
+                                  onChange={(event) =>
+                                    second
+                                      ? setSecondSecrets((current) => ({ ...current, [type]: event.target.value }))
+                                      : chooseCredential(event.target.value)
+                                  }
+                                  required
+                                >
+                                  <option value="">{second ? "Select a secret" : "Select a credential"}</option>
+                                  {!second && value === KEEP_CREDENTIAL && (
+                                    <option value={KEEP_CREDENTIAL}>
+                                      Keep the saved BYOK credential
+                                    </option>
+                                  )}
+                                  {!second && supportsManaged(type, vendor) && (
+                                    <option value={MANAGED_CREDENTIAL}>Agora managed</option>
+                                  )}
+                                  {secretOptions.map((reference) => (
+                                    <option key={reference} value={reference}>
+                                      {reference}
+                                    </option>
+                                  ))}
+                                </select>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => openSecretDialog(type, vendor, false, second)}
+                                >
+                                  <KeyRound /> Store a {vendor} {second ? "secret access key" : "key"} as a secret
+                                </Button>
+                              </div>
+                            );
+                          })}
                         <p className="text-muted-foreground text-xs">
                           Secret references are sent as{" "}
-                          <code>credential.fields.api_key</code>. Saved
-                          credentials are write-only, so the editor shows
+                          <code>
+                            {credentialFields(type, vendor)
+                              .map((field) => `credential.fields.${field}`)
+                              .join(", ")}
+                          </code>
+                          . Saved credentials are write-only, so the editor shows
                           &ldquo;keep&rdquo; until you choose a new one.
                         </p>
                       </div>
@@ -2493,7 +2577,7 @@ export function AgentStudioPanel({
                 required
               />
               <p className="text-muted-foreground text-xs">
-                Enter one E.164 number per line, use name,number, or upload a CSV with a phone_number column. Additional columns become contact values for the agent&apos;s declared variables.
+                Enter one E.164 number or SIP username per line, use name,number, or upload a CSV with a phone_number column. Additional columns become contact values for the agent&apos;s declared variables.
               </p>
             </div>
             <div className="space-y-4 rounded-xl border border-border bg-muted/15 p-4">
@@ -2586,6 +2670,12 @@ export function AgentStudioPanel({
                   </a>
                 </div>
               </div>
+              <HangUpOnGoodbyeField
+                id="campaignHangUp"
+                checked={hangUpOnGoodbye}
+                disabled={savingCampaign}
+                onChange={onHangUpOnGoodbyeChange}
+              />
               <Button type="submit" size="lg" disabled={savingCampaign || !selectedAgentId || !selectedPhoneNumberId}>
                 {savingCampaign ? <Loader2 className="animate-spin" /> : startImmediately ? <Megaphone /> : <CalendarClock />}
                 Create campaign
@@ -2854,6 +2944,12 @@ export function AgentStudioPanel({
                 <p className="text-muted-foreground text-xs">
                   Enter an authorized international destination. It will be sent in E.164 format.
                 </p>
+                <HangUpOnGoodbyeField
+                  id="testCallHangUp"
+                  checked={hangUpOnGoodbye}
+                  disabled={testCallLoading}
+                  onChange={onHangUpOnGoodbyeChange}
+                />
               </div>
             </form>
             <Button

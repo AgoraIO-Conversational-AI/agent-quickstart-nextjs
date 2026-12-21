@@ -16,7 +16,7 @@ Next binds to `localhost` and selects another port when 3000 is already occupied
 - `AGORA_CUSTOMER_ID`
 - `AGORA_CUSTOMER_SECRET`
 
-`AGORA_AGENTS_V3_BASE_URL` is optional and read directly by the SDK (default `https://preview.ai.agora.io`); it must be a bare origin. `AGORA_STUDIO_API_BASE` (default `https://api.agora.io`) is only used for the console `/dev/v1/projects` API.
+`AGORA_AGENTS_V3_BASE_URL` is optional and read directly by the SDK (default `https://agents.api.agora.io`); it must be a bare origin. `AGORA_STUDIO_API_BASE` (default `https://api.agora.io`) is only used for the console `/dev/v1/projects` API.
 
 ## Authentication
 

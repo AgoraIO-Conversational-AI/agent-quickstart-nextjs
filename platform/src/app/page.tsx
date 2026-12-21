@@ -52,6 +52,7 @@ export default function Home() {
   const [me, setMe] = useState<MeState>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [calleeE164, setCalleeE164] = useState("");
+  const [hangUpOnGoodbye, setHangUpOnGoodbye] = useState(true);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [selectedPhoneNumberId, setSelectedPhoneNumberId] = useState("");
   const [selectedAgentName, setSelectedAgentName] = useState("");
@@ -272,6 +273,7 @@ export default function Home() {
           to: calleeE164,
           agentId: selectedAgentId,
           phoneNumberId: selectedPhoneNumberId,
+          hangUpOnGoodbye,
         }),
       });
       const data: unknown = await res.json().catch(() => ({}));
@@ -434,6 +436,8 @@ export default function Home() {
             onTestDestinationChange={setCalleeE164}
             onTestCall={onSubmit}
             testCallLoading={loading}
+            hangUpOnGoodbye={hangUpOnGoodbye}
+            onHangUpOnGoodbyeChange={setHangUpOnGoodbye}
           />
         ) : (
           <Card className="mb-10">

@@ -17,10 +17,10 @@ Agent behavior is configured in code: edit `GREETING` or `ADA_PROMPT` directly.
 
 ## The Agent Builder Chain
 
-`AgoraClient` is constructed first — it carries the region and credentials for all API calls. `area` belongs here, not on the session. The v3 session API is a US-only preview, so it must be `Area.US`.
+`AgoraClient` is constructed first — it carries the credentials for all API calls. `area` is optional, belongs here rather than on the session, and defaults to global.
 
 ```ts
-const client = new AgoraClient({ area: Area.US, appId, appCertificate });
+const client = new AgoraClient({ appId, appCertificate });
 
 const agent = new Agent({
   client,
@@ -38,15 +38,15 @@ const agent = new Agent({
     model: 'gpt-4o-mini',
     failureMessage: 'Please wait a moment.',
     maxHistory: 50,
-    params: { max_tokens: 1024, temperature: 0.7, top_p: 0.95 },
+    params: { max_tokens: 1024, temperature: 0.7, top_p: 0.9 },
   }))
   .withTts(new MiniMaxTTS({
-    model: 'speech_2_6_turbo',
+    model: 'speech-2.6-turbo',
     voiceId: 'English_captivating_female1',
   }));
 ```
 
-The agent no longer sets `advancedFeatures` (`enable_rtm`, `enable_tools`) or `parameters` (`audio_scenario`, `data_channel`, `enable_error_message`, `enable_metrics`); v3 rejects them. RTM is the only data channel on v3 and is always on, so transcripts and agent state still reach the browser over RTM. Agent metrics and error events are not delivered in this preview. `audio_scenario` moved to the session as `audioScenario`.
+The agent no longer sets `advancedFeatures` (`enable_rtm`, `enable_tools`) or `parameters` (`audio_scenario`, `data_channel`, `enable_error_message`, `enable_metrics`); v3 rejects them. RTM is the only data channel on v3 and is always on, so transcripts and agent state still reach the browser over RTM. Agent metrics and error events are not delivered on v3 sessions. `audio_scenario` moved to the session as `audioScenario`.
 
 ## Session Options
 
@@ -89,7 +89,7 @@ Edit `GREETING` in `lib/rtc-agent.ts`.
 
 ### Change VAD behavior
 
-Edit `turnDetection.start_of_speech` and `turnDetection.end_of_speech`. Both blocks accept the new VAD param shape — do **not** revert to the deprecated `turnDetection.type: 'agora_vad'`.
+Edit `turnDetection.startOfSpeech` and `turnDetection.endOfSpeech`. Both blocks accept the new VAD param shape — do **not** revert to the deprecated `turnDetection.type: 'agora_vad'`.
 
 ### Swap the STT model
 
@@ -111,11 +111,11 @@ On success the route returns `AgentResponse`:
 {
   "agent_id": "string",
   "create_ts": 1700000000,
-  "state": "RUNNING"
+  "state": "running"
 }
 ```
 
-`agent_id` carries the v3 session ID (the field name is unchanged for wire compatibility). It is what `LandingPage` later passes to `/api/stop-conversation`, which calls `client.sessions.stop({ agentSessionId: agent_id })`. Interrupt, speak, and think are not available on Platform sessions.
+`agent_id` carries the v3 session ID (the field name is unchanged for wire compatibility). It is what `LandingPage` later passes to `/api/stop-conversation`, which calls `client.sessions.stop({ agentSessionId: agent_id })`. `session.say()`, `session.inject()`, and `session.interrupt()` are available on a running session.
 
 ## Verification
 
@@ -141,8 +141,8 @@ pnpm run typecheck
 | `500 Agora credentials are not set`                    | `NEXT_AGORA_APP_CERTIFICATE` missing in env.                   |
 | Agent joins but never speaks                           | TTS misconfigured (wrong `voiceId` or missing BYOK key).       |
 | Agent state stuck on `IDLE`                            | RTM client not logged in or not subscribed yet.                |
-| Session start rejected                                 | `advancedFeatures`/`parameters` added back, or non-US `Area`.  |
-| Latency header empty                                   | Expected: metrics are not delivered on v3 preview sessions.    |
+| Session start rejected                                 | `advancedFeatures`/`parameters` added back, or `Area.CN` set.  |
+| Latency header empty                                   | Expected: metrics are not delivered on v3 sessions.    |
 | `verify:api` fails on the route                        | New required field added without updating the harness.         |
 
 ## See Also

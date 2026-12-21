@@ -1,5 +1,5 @@
 import { inflateSync } from 'node:zlib';
-import { AgoraClient, Area, V3Error } from 'agora-agents';
+import { AgoraClient, V3Error } from 'agora-agents';
 import { NextRequest } from 'next/server';
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -43,6 +43,8 @@ function getJson(response: Response) {
 
 process.env.NEXT_PUBLIC_AGORA_APP_ID = '0123456789abcdef0123456789abcdef';
 process.env.NEXT_AGORA_APP_CERTIFICATE = 'fedcba9876543210fedcba9876543210';
+// Check the SDK's default host, not one set in the shell.
+delete process.env.AGORA_AGENTS_V3_BASE_URL;
 
 async function verifyGenerateAgoraTokenRoute() {
   const { GET: generateAgoraToken } =
@@ -307,14 +309,56 @@ async function verifyInviteAgentValidation() {
   );
 }
 
+async function verifyRtcLimits() {
+  const { POST: inviteAgent } = await import('../app/api/invite-agent/route');
+  const { GET: generateAgoraToken } =
+    await import('../app/api/generate-agora-token/route');
+  const maxChannel = 'é'.repeat(32); // 64 UTF-8 bytes
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests++;
+    return Response.json({ agent_session_id: 'session-id', create_ts: 1, status: 'starting' });
+  };
+  const invite = (channel_name: string, requester_id: string | number) =>
+    inviteAgent(new NextRequest('http://localhost/api/invite-agent', {
+      body: JSON.stringify({ channel_name, requester_id }),
+      method: 'POST',
+    }));
+  const token = (channel: string, uid: string) =>
+    generateAgoraToken(new NextRequest(
+      `http://localhost/api/generate-agora-token?${new URLSearchParams({ channel, uid })}`,
+    ));
+  try {
+    for (const [name, response, message] of [
+      ['invite channel', await invite(`${maxChannel}x`, '4321'), '64 bytes'],
+      ['invite uid', await invite('test-channel', '2147483648'), '2147483647'],
+      ['invite numeric uid', await invite('test-channel', 2147483648), '2147483647'],
+      // The SDK rejects this one: the agent joins with an integer UID.
+      ['invite uid type', await invite('test-channel', 'user-a'), 'UID type'],
+      ['token channel', await token(`${maxChannel}x`, '4321'), '64 bytes'],
+      ['token uid', await token('test-channel', '2147483648'), '2147483647'],
+    ] as const) {
+      const body = await getJson(response);
+      assert(response.status === 400 && String(body.error).includes(message),
+        `${name} over the limit should return 400 with the reason`);
+    }
+    assert(requests === 0, 'Invalid RTC input must not reach the API');
+    assert((await token(maxChannel, '2147483647')).status === 200, 'Accept a token at both limits');
+    assert((await invite(maxChannel, '2147483647')).status === 200, 'Accept an invite at both limits');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
 async function verifyInviteAgentSuccess() {
   const { POST: inviteAgent } = await import('../app/api/invite-agent/route');
   const originalFetch = globalThis.fetch;
   let starts = 0;
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
-    assert(request.method === 'POST' && new URL(request.url).pathname ===
-      `/conversational-ai/v1/projects/${process.env.NEXT_PUBLIC_AGORA_APP_ID}/sessions/ephemeral`,
+    assert(request.method === 'POST' && request.url ===
+      `https://agents.api.agora.io/v1/projects/${process.env.NEXT_PUBLIC_AGORA_APP_ID}/sessions/ephemeral`,
       'RTC invitations must only start ephemeral sessions');
     const { transport, agent, agent_id } = await request.json();
     assert(transport.type === 'rtc' && transport.channel === 'test-channel' && transport.uid === '123456' &&
@@ -322,8 +366,10 @@ async function verifyInviteAgentSuccess() {
       'Unexpected RTC transport');
     assert(!agent_id && agent.greeting && agent.pipeline && !agent.advanced_features && !agent.parameters,
       'Expected inline v3 agent configuration');
+    assert(agent.pipeline.llm.params.top_p === 0.9 && agent.pipeline.tts.params.model === 'speech-2.6-turbo',
+      'Expected LLM and TTS settings that the v3 API accepts');
     starts++;
-    return Response.json({ agent_session_id: 'session-id', create_ts: 1, status: 'RUNNING' });
+    return Response.json({ agent_session_id: 'session-id', create_ts: 1, status: 'starting' });
   };
   try {
     const response = await inviteAgent(new NextRequest('http://localhost/api/invite-agent', {
@@ -331,8 +377,8 @@ async function verifyInviteAgentSuccess() {
       method: 'POST',
     }));
     const body = await getJson(response);
-    assert(starts === 1 && response.ok && body.agent_id === 'session-id' && body.state === 'RUNNING',
-      'Return the session ID from a single ephemeral start');
+    assert(starts === 1 && response.ok && body.agent_id === 'session-id' && body.state === 'starting',
+      'Return the session ID and status from a single ephemeral start');
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -368,7 +414,7 @@ async function withMockedSessionStop(
   run: () => Promise<void>,
 ) {
   const sessionsPrototype = Object.getPrototypeOf(
-    new AgoraClient({ area: Area.US, appId: 'x', appCertificate: 'y' }).sessions,
+    new AgoraClient({ appId: 'x', appCertificate: 'y' }).sessions,
   ) as SessionsApi;
   const originalStop = sessionsPrototype.stop;
   sessionsPrototype.stop = stop as SessionsApi['stop'];
@@ -443,6 +489,48 @@ async function verifyStopConversationAlreadyStopped() {
   );
 }
 
+async function verifyStopConversationFailure() {
+  const { POST: stopConversation } =
+    await import('../app/api/stop-conversation/route');
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  try {
+    for (const [status, reason] of [
+      [500, 'InternalError'],
+      [404, 'ProjectNotFound'],
+      [409, 'IdempotencyKeyConflict'],
+    ] as const) {
+      await withMockedSessionStop(
+        async () => {
+          throw new V3Error(
+            status,
+            { reason, detail: 'stop failed' },
+            { headers: new Headers() } as unknown as ConstructorParameters<
+              typeof V3Error
+            >[2],
+          );
+        },
+        async () => {
+          const response = await stopConversation(
+            stopRequest('mock-session-id'),
+          );
+          const body = await getJson(response);
+
+          assert(
+            response.status === 500 &&
+              typeof body.error === 'string' &&
+              body.error.length > 0 &&
+              body.success === undefined,
+            `POST /api/stop-conversation should report a ${status} ${reason} stop failure`,
+          );
+        },
+      );
+    }
+  } finally {
+    console.error = originalConsoleError;
+  }
+}
+
 async function main() {
   await verifyGenerateAgoraTokenRoute();
   await verifyGenerateAgoraTokenReplacesZeroUid();
@@ -451,9 +539,11 @@ async function main() {
   await verifyChatCompletionsSseDone();
   await verifyInviteAgentValidation();
   await verifyInviteAgentSuccess();
+  await verifyRtcLimits();
   await verifyStopConversationValidation();
   await verifyStopConversationSuccess();
   await verifyStopConversationAlreadyStopped();
+  await verifyStopConversationFailure();
 
   console.log('API contract checks passed');
 }
