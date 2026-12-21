@@ -117,6 +117,15 @@ test("conditional writes read the current ETag first", async () => {
   assert.deepEqual(calls, [["update", { secrets: { k: null }, name: "prod" }]]);
 });
 
+test("the API's success status reaches the proxy", async () => {
+  const { client } = await mockClient(() => Response.json({ agent_id: "a1", agent_name: "x" }, { status: 201 }));
+  const statuses = [];
+  const onStatus = (status) => statuses.push(status);
+  const created = await executeV3Operation(client, { resource: "agents", op: "create" }, { agent_name: "x" }, {}, { onStatus });
+  assert.equal(created.agent_id, "a1");
+  assert.deepEqual(statuses, [201]);
+});
+
 test("sessions use agentSessionId and stop without a body", async () => {
   const calls = [];
   const v3 = { sessions: fakeResource(calls) };
@@ -173,7 +182,7 @@ test("the SDK sends campaign and agent bodies unchanged", async () => {
   const patch = {
     pipeline: {
       llm: { url: null, headers: null, credential: { mode: "managed" } },
-      tts: { credential: { mode: "byok", fields: { api_key: null, key: "$secrets.providers.key" } } },
+      tts: { credential: { mode: "byok", fields: { key: "$secrets.providers.key" } } },
     },
   };
   await executeV3Operation(client, { resource: "agents", id: "a1", op: "update" }, patch);

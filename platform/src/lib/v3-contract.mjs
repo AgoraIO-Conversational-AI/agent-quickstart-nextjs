@@ -191,41 +191,48 @@ export function idempotencyKeyFor(operation, headers) {
 /**
  * Execute a resolved operation against the SDK's Platform resources.
  * Conditional writes read the current ETag first (last write wins).
- * @param {{idempotencyKey?: string}} [options]
+ * `onStatus` receives the API's own success status, for example 201 for a create.
+ * @param {{idempotencyKey?: string, onStatus?: (status: number) => void}} [options]
  */
 export async function executeV3Operation(v3, operation, body, query = {}, options = {}) {
   const { resource, id, op } = operation;
   const api = v3[resource];
   const ref = id === undefined ? {} : { [idKey(resource)]: id };
   const input = V3_BODY_OPERATIONS.has(op) ? validateV3Body(resource, op, body) : {};
+  const send = async (request) => {
+    if (!options.onStatus) return request;
+    const { data, rawResponse } = await request.withRawResponse();
+    options.onStatus(rawResponse.status);
+    return data;
+  };
 
   switch (op) {
     case "list":
-      return api.list(query);
+      return send(api.list(query));
     case "create":
-      return api.create(
-        options.idempotencyKey ? { ...input, idempotencyKey: options.idempotencyKey } : input,
+      return send(
+        api.create(
+          options.idempotencyKey ? { ...input, idempotencyKey: options.idempotencyKey } : input,
+        ),
       );
     case "get":
-      return api.get(ref);
+      return send(api.get(ref));
     case "update":
-      if (resource === "secrets") return api.update({ ...input, ...ref });
-      return api.update({
-        ...input,
-        ...ref,
-        ifMatch: await currentETag(api, ref),
-      });
+      if (resource === "secrets") return send(api.update({ ...input, ...ref }));
+      return send(
+        api.update({ ...input, ...ref, ifMatch: await currentETag(api, ref) }),
+      );
     case "delete":
       if (resource === "secrets") {
-        return api.delete({ ...ref, ifMatch: await currentETag(api, ref) });
+        return send(api.delete({ ...ref, ifMatch: await currentETag(api, ref) }));
       }
-      return api.delete(ref);
+      return send(api.delete(ref));
     case "speak":
     case "inject":
       // The SDK checks the values, for example the 512-byte limit on speak text.
-      return api[op]({ ...input, ...ref });
+      return send(api[op]({ ...input, ...ref }));
     default:
-      return api[op](ref);
+      return send(api[op](ref));
   }
 }
 

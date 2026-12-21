@@ -50,10 +50,15 @@ async function handle(req: Request, context: RouteContext) {
   }
 
   try {
+    let status = 200;
     const data = await executeV3Operation(v3, operation, body, query, {
+      onStatus: (value) => {
+        status = value;
+      },
       idempotencyKey: idempotencyKeyFor(operation, req.headers),
     });
-    return NextResponse.json(data ?? null);
+    if (status === 204) return new NextResponse(null, { status });
+    return NextResponse.json(data ?? null, { status });
   } catch (error) {
     return v3ErrorJson(error);
   }
