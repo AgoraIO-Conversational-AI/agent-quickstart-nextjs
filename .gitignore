@@ -69,9 +69,6 @@ web_modules/
 # Output of 'npm pack'
 *.tgz
 
-# Pre-release SDK build pinned by package.json (remove once agora-agents publishes it)
-!vendor/*.tgz
-
 # Yarn Integrity file
 .yarn-integrity
 
@@ -140,3 +137,6 @@ dist
 .pnpm-store/
 
 .DS_Store
+
+# Local Agora project settings
+/.agora/
