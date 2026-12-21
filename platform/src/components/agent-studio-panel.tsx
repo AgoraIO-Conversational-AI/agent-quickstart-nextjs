@@ -791,6 +791,8 @@ export function AgentStudioPanel({
       } else {
         await v3Fetch("secrets", {
           method: "POST",
+          // A new key per save, so a retried request cannot create the set twice.
+          headers: { "Idempotency-Key": crypto.randomUUID() },
           body: JSON.stringify({
             name: setName,
             secrets: { [keyName]: secretValue },

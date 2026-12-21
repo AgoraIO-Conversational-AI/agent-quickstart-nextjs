@@ -6,6 +6,7 @@ import {
   V3RouteError,
   callSessionRequest,
   executeV3Operation,
+  idempotencyKeyFor,
   listQuery,
   parseCallInput,
   resolveV3Operation,
@@ -115,6 +116,63 @@ test("sessions use agentSessionId and stop without a body", async () => {
   const v3 = { sessions: fakeResource(calls) };
   await executeV3Operation(v3, { resource: "sessions", id: "s1", op: "stop" });
   assert.deepEqual(calls, [["stop", { agentSessionId: "s1" }]]);
+});
+
+/** A real SDK client whose requests go to `respond` instead of the network. */
+async function mockClient(respond) {
+  const { AgoraClient } = await import("agora-agents");
+  const requests = [];
+  const client = new AgoraClient({
+    appId: "project",
+    customerId: "customer",
+    customerSecret: "secret",
+    v3: { baseUrl: "https://agents.api.agora.io" },
+    fetch: async (url, init) => {
+      const request = new Request(url, init);
+      requests.push(request);
+      return respond(request);
+    },
+  });
+  return { client, requests };
+}
+
+test("secret creation forwards an optional Idempotency-Key; other writes ignore it", async () => {
+  const headers = new Headers({ "Idempotency-Key": " key-1 " });
+  assert.equal(idempotencyKeyFor({ resource: "secrets", op: "create" }, headers), "key-1");
+  assert.equal(idempotencyKeyFor({ resource: "numbers", op: "create" }, headers), undefined);
+  assert.equal(idempotencyKeyFor({ resource: "secrets", op: "update" }, headers), undefined);
+  assert.equal(idempotencyKeyFor({ resource: "secrets", op: "create" }, new Headers()), undefined);
+
+  const { client, requests } = await mockClient(() => Response.json({ name: "prod", keys: ["k"] }, { status: 201 }));
+  const body = { name: "prod", secrets: { k: "v" } };
+  await executeV3Operation(client, { resource: "secrets", op: "create" }, body, {}, { idempotencyKey: "key-1" });
+  await executeV3Operation(client, { resource: "secrets", op: "create" }, body);
+  assert.deepEqual(requests.map((r) => r.headers.get("idempotency-key")), ["key-1", null]);
+  assert.deepEqual(await requests[0].json(), body);
+});
+
+test("the SDK sends campaign and agent bodies unchanged", async () => {
+  const { client, requests } = await mockClient(() => Response.json({}, { headers: { ETag: '"v1"' } }));
+  const campaign = {
+    name: "Follow-up",
+    agent_id: "3f6c2a9e-8d1b-4e7a-9c55-0b2f7d1e4a10",
+    transport: { type: "telephony", from: ["92e68758-3d3a-4f27-8b93-3fd8d834467c"] },
+    contacts: [{ phone: "+12025550123" }, { phone: "alice.smith" }],
+    schedule: { mode: "immediate" },
+  };
+  await executeV3Operation(client, { resource: "campaigns", op: "create" }, campaign);
+  assert.deepEqual(await requests[0].json(), campaign);
+
+  // Nulls clear saved values, so they must survive the trip.
+  const patch = {
+    pipeline: {
+      llm: { url: null, headers: null, credential: { mode: "managed" } },
+      tts: { credential: { mode: "byok", fields: { api_key: null, key: "$secrets.providers.key" } } },
+    },
+  };
+  await executeV3Operation(client, { resource: "agents", id: "a1", op: "update" }, patch);
+  assert.equal(requests.at(-1).method, "PATCH");
+  assert.deepEqual(await requests.at(-1).json(), patch);
 });
 
 test("errors map by SDK category to the shared response shape", () => {

@@ -53,9 +53,11 @@ export async function v3Fetch<T = unknown>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body) headers.set("Content-Type", "application/json");
   const response = await fetch(`/api/v3/${path}`, {
     ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    headers,
     cache: "no-store",
   });
   const data: unknown = await response.json().catch(() => null);

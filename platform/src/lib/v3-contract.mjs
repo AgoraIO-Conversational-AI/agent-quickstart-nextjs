@@ -169,10 +169,23 @@ async function currentETag(api, ref) {
 }
 
 /**
+ * Read an optional `Idempotency-Key` for secret set creation, the only proxied
+ * write that uses one. Other operations ignore the header.
+ * @param {{resource: string, op: string}} operation
+ * @param {Headers} headers
+ * @returns {string | undefined}
+ */
+export function idempotencyKeyFor(operation, headers) {
+  if (operation.resource !== "secrets" || operation.op !== "create") return undefined;
+  return headers.get("idempotency-key")?.trim() || undefined;
+}
+
+/**
  * Execute a resolved operation against the SDK's Platform resources.
  * Conditional writes read the current ETag first (last write wins).
+ * @param {{idempotencyKey?: string}} [options]
  */
-export async function executeV3Operation(v3, operation, body, query = {}) {
+export async function executeV3Operation(v3, operation, body, query = {}, options = {}) {
   const { resource, id, op } = operation;
   const api = v3[resource];
   const ref = id === undefined ? {} : { [idKey(resource)]: id };
@@ -185,7 +198,9 @@ export async function executeV3Operation(v3, operation, body, query = {}) {
     case "list":
       return api.list(query);
     case "create":
-      return api.create(input);
+      return api.create(
+        options.idempotencyKey ? { ...input, idempotencyKey: options.idempotencyKey } : input,
+      );
     case "get":
       return api.get(ref);
     case "update":

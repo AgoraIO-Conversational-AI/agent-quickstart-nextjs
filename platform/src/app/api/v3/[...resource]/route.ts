@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { getV3Client, v3ErrorJson } from "@/lib/v3-client";
 import {
   executeV3Operation,
+  idempotencyKeyFor,
   listQuery,
   resolveV3Operation,
   validateV3Body,
@@ -48,7 +49,9 @@ async function handle(req: Request, context: RouteContext) {
   }
 
   try {
-    const data = await executeV3Operation(v3, operation, body, query);
+    const data = await executeV3Operation(v3, operation, body, query, {
+      idempotencyKey: idempotencyKeyFor(operation, req.headers),
+    });
     return NextResponse.json(data ?? null);
   } catch (error) {
     return v3ErrorJson(error);
