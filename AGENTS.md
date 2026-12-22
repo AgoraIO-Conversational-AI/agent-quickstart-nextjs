@@ -16,7 +16,7 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 
 ## Start Here
 
-- Read [README.md](./README.md) for setup, commands, verification, and deployment.
+- Read [README.md](./README.md) for setup, commands, verification, and deployment. Pin `--ref main` when scaffolding V3 with the CLI.
 - Use [docs/ai/RECIPE.md](docs/ai/RECIPE.md) for the base quickstart recipe contract.
 - Use [docs/ai/L1/L2/from_scratch_bootstrap.md](docs/ai/L1/L2/from_scratch_bootstrap.md) for the baseline implementation map.
 - Use [docs/ai/L1/L2/transcript_pipeline.md](docs/ai/L1/L2/transcript_pipeline.md) for transcript and RTM behavior.
