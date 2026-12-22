@@ -102,8 +102,13 @@ Defined in [`env.local.example`](env.local.example).
 | ---------------------------- | :------: | ---------------------------------------------------------------- |
 | `NEXT_PUBLIC_AGORA_APP_ID`   |    ✅    | Agora Console → Project → App ID.                                |
 | `NEXT_AGORA_APP_CERTIFICATE` |    ✅    | Agora Console → Project → App Certificate. **Server-side only.** |
+| `AGORA_AREA`                 |          | Your project's Console region, `US` by default. The Agora CLI sets it for you. **Server-side only.** |
+| `LLM_API_KEY`, `TTS_API_KEY` | Some regions | Your own provider keys, needed in Console regions that use different default providers. **Server-side only.** |
+| `LLM_URL`, `LLM_MODEL`, `TTS_MODEL`, `TTS_VOICE_ID` |          | Optional overrides for those providers. **Server-side only.** |
 
 The default agent configuration in [`app/api/invite-agent/route.ts`](app/api/invite-agent/route.ts) uses Agora-managed STT, LLM, and TTS, so no extra vendor API keys are required for the base quickstart.
+
+Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`. The invite route returns an error that names a missing key.
 
 ### SDK version
 

@@ -80,7 +80,7 @@ types/               Shared TypeScript route/component contracts
 
 - `components/` owns client runtime lifecycle and UI state.
 - `app/api/` owns privileged operations needing app certificate.
-- `lib/` owns reusable helpers; `chat-completions.ts` is server-side only.
+- `lib/` owns reusable helpers; `chat-completions.ts` and `agora-area.ts` (`AGORA_AREA` parsing and regional provider keys) are server-side only.
 - `docs/` owns human-facing implementation narrative and runbooks.
 
 ## Related Deep Dives

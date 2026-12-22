@@ -31,7 +31,7 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - UI components: `agora-agent-uikit` for visualizer, transcript, and mic controls
 - Server SDK: `agora-agents` for managed agent session startup
 - API routes: token generation, agent invite, chat, and stop routes live in `app/api`
-- Default agent config: Agora-managed STT, LLM, and TTS; `.env.local` contains only Agora project credentials
+- Default agent config: Agora-managed STT, LLM, and TTS; `.env.local` contains Agora project credentials and `AGORA_AREA`. Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY` (see `lib/agora-area.ts`)
 
 ## Supported Modes
 
