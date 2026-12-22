@@ -2,14 +2,21 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   AgoraClient,
   Agent,
-  Area,
+  AliyunLLM,
   DeepgramSTT,
   ExpiresIn,
+  FengmingSTT,
+  MiniMaxCNTTS,
   MiniMaxTTS,
   OpenAI,
 } from 'agora-agents';
 import { ClientStartRequest, AgentResponse } from '@/types/conversation';
 import { DEFAULT_AGENT_UID } from '@/lib/agora';
+import {
+  REGIONAL_TTS_SAMPLE_RATE,
+  getAgoraArea,
+  getRegionalProviders,
+} from '@/lib/agora-area';
 
 // System prompt that defines the agent's personality and behavior.
 // Swap this out to change what the agent talks about.
@@ -71,17 +78,21 @@ export async function POST(request: NextRequest) {
 
     // --- 2. Build and start the agent ---
 
+    // AGORA_AREA is your project's Console region (US when unset). Some Console
+    // regions use different default providers and need LLM_API_KEY and TTS_API_KEY.
+    const area = getAgoraArea();
+    const regional = getRegionalProviders(area);
+
     // AgoraClient authenticates API calls to the Agora Conversational AI service.
-    // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
     const client = new AgoraClient({
-      area: Area.US,
+      area,
       appId,
       appCertificate,
     });
 
     // Pipeline: Deepgram (reseller) STT → OpenAI (reseller) LLM → MiniMax (reseller) TTS.
     // Omit vendor API keys for supported models — AgentKit infers reseller presets on start (see Agora Console / billing).
-    const agent = new Agent({
+    const baseAgent = new Agent({
       client,
       instructions: ADA_PROMPT,
       greeting: GREETING,
@@ -120,57 +131,86 @@ export async function POST(request: NextRequest) {
         enable_error_message: true,
         enable_metrics: true,
       },
-    })
-      .withStt(
-        new DeepgramSTT({
-          model: 'nova-3',
-          language: 'en',
-        }),
-        // BYOK: uncomment the following block and set NEXT_DEEPGRAM_API_KEY
-        // new DeepgramSTT({
-        //   apiKey: requireEnv('NEXT_DEEPGRAM_API_KEY'),
-        //   model: 'nova-3',
-        //   language: 'en',
-        // }),
-      )
-      .withLlm(
-        new OpenAI({
-          model: 'gpt-4o-mini',
-          greetingMessage: GREETING,
-          failureMessage: 'Please wait a moment.',
-          maxHistory: 15,
-          params: {
-            max_tokens: 1024,
-            temperature: 0.7,
-            top_p: 0.95,
-          },
-        }),
-        // BYOK: uncomment the following block and set NEXT_LLM_API_KEY and NEXT_LLM_URL
-        // new OpenAI({
-        //   apiKey: requireEnv('NEXT_LLM_API_KEY'),
-        //   url: requireEnv('NEXT_LLM_URL'),
-        //   model: 'gpt-4o-mini',
-        //   greetingMessage: GREETING,
-        //   failureMessage: 'Please wait a moment.',
-        //   maxHistory: 15,
-        //   maxTokens: 1024,
-        //   temperature: 0.7,
-        //   topP: 0.95,
-        // }),
-      )
-      .withTts(
-        new MiniMaxTTS({
-          model: 'speech_2_6_turbo',
-          voiceId: 'English_captivating_female1',
-        }),
-        // BYOK — ElevenLabs (set NEXT_ELEVENLABS_API_KEY; optional NEXT_ELEVENLABS_VOICE_ID)
-        // new (await import('agora-agents')).ElevenLabsTTS({
-        //   key: requireEnv('NEXT_ELEVENLABS_API_KEY'),
-        //   modelId: 'eleven_flash_v2_5',
-        //   voiceId: process.env.NEXT_ELEVENLABS_VOICE_ID ?? 'pNInz6obpgDQGcFmaJgB',
-        //   sampleRate: 24000,
-        // }),
-      );
+    });
+
+    // Regions with their own providers: Fengming STT (no key) → Aliyun LLM → MiniMax TTS.
+    const agent = regional
+      ? baseAgent
+          .withStt(new FengmingSTT())
+          .withLlm(
+            new AliyunLLM({
+              apiKey: regional.llmApiKey,
+              url: regional.llmUrl,
+              model: regional.llmModel,
+              greetingMessage: GREETING,
+              failureMessage: 'Please wait a moment.',
+              maxHistory: 15,
+              params: {
+                max_tokens: 1024,
+                temperature: 0.7,
+                top_p: 0.95,
+              },
+            }),
+          )
+          .withTts(
+            new MiniMaxCNTTS({
+              key: regional.ttsApiKey,
+              model: regional.ttsModel,
+              voiceSetting: { voice_id: regional.ttsVoiceId },
+              audioSetting: { sample_rate: REGIONAL_TTS_SAMPLE_RATE },
+            }),
+          )
+      : baseAgent
+          .withStt(
+            new DeepgramSTT({
+              model: 'nova-3',
+              language: 'en',
+            }),
+            // BYOK: uncomment the following block and set NEXT_DEEPGRAM_API_KEY
+            // new DeepgramSTT({
+            //   apiKey: requireEnv('NEXT_DEEPGRAM_API_KEY'),
+            //   model: 'nova-3',
+            //   language: 'en',
+            // }),
+          )
+          .withLlm(
+            new OpenAI({
+              model: 'gpt-4o-mini',
+              greetingMessage: GREETING,
+              failureMessage: 'Please wait a moment.',
+              maxHistory: 15,
+              params: {
+                max_tokens: 1024,
+                temperature: 0.7,
+                top_p: 0.95,
+              },
+            }),
+            // BYOK: uncomment the following block and set NEXT_LLM_API_KEY and NEXT_LLM_URL
+            // new OpenAI({
+            //   apiKey: requireEnv('NEXT_LLM_API_KEY'),
+            //   url: requireEnv('NEXT_LLM_URL'),
+            //   model: 'gpt-4o-mini',
+            //   greetingMessage: GREETING,
+            //   failureMessage: 'Please wait a moment.',
+            //   maxHistory: 15,
+            //   maxTokens: 1024,
+            //   temperature: 0.7,
+            //   topP: 0.95,
+            // }),
+          )
+          .withTts(
+            new MiniMaxTTS({
+              model: 'speech_2_6_turbo',
+              voiceId: 'English_captivating_female1',
+            }),
+            // BYOK — ElevenLabs (set NEXT_ELEVENLABS_API_KEY; optional NEXT_ELEVENLABS_VOICE_ID)
+            // new (await import('agora-agents')).ElevenLabsTTS({
+            //   key: requireEnv('NEXT_ELEVENLABS_API_KEY'),
+            //   modelId: 'eleven_flash_v2_5',
+            //   voiceId: process.env.NEXT_ELEVENLABS_VOICE_ID ?? 'pNInz6obpgDQGcFmaJgB',
+            //   sampleRate: 24000,
+            // }),
+          );
 
     // remoteUids restricts the agent to only process audio from this user
     const session = agent.createSession({

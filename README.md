@@ -6,13 +6,13 @@
 
 Build a production-style voice agent in minutes with Next.js and the Agora Conversational AI Engine, including voice agent visualizer ([Agent UIKit](https://agoraio-conversational-ai.github.io/agent-uikit/)), live transcript, and real-time pipeline latency via `AGENT_METRICS` ([Agent Toolkit](https://github.com/AgoraIO-Conversational-AI/agent-client-toolkit-ts)).
 
-> **This is the v2 quickstart.** It uses Agents SDK v2 and still receives fixes. For new projects, use v3 from the [`v3` branch](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs/tree/v3), which moves to `main` when v3 is released.
+> **This is the v2 quickstart.** It uses Agents SDK v2 and still receives fixes. For new projects, use v3 on [`main`](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs/tree/main).
 >
 > While projects move to v3, `v2` is this repository's default branch. A plain `git clone`, or an Agora CLI command without `--ref`, gets v2. To get v3:
 >
 > ```bash
-> agora quickstart create my-app --template nextjs --ref v3 --project <your-project>
-> git clone --branch v3 https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs.git
+> agora quickstart create my-app --template nextjs --ref main --project <your-project>
+> git clone --branch main https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs.git
 > ```
 
 ## Prerequisites
@@ -102,8 +102,13 @@ Defined in [`env.local.example`](env.local.example).
 | ---------------------------- | :------: | ---------------------------------------------------------------- |
 | `NEXT_PUBLIC_AGORA_APP_ID`   |    ✅    | Agora Console → Project → App ID.                                |
 | `NEXT_AGORA_APP_CERTIFICATE` |    ✅    | Agora Console → Project → App Certificate. **Server-side only.** |
+| `AGORA_AREA`                 |          | Your project's Console region, `US` by default. The Agora CLI sets it for you. **Server-side only.** |
+| `LLM_API_KEY`, `TTS_API_KEY` | Some regions | Your own provider keys, needed in Console regions that use different default providers. **Server-side only.** |
+| `LLM_URL`, `LLM_MODEL`, `TTS_MODEL`, `TTS_VOICE_ID` |          | Optional overrides for those providers. **Server-side only.** |
 
 The default agent configuration in [`app/api/invite-agent/route.ts`](app/api/invite-agent/route.ts) uses Agora-managed STT, LLM, and TTS, so no extra vendor API keys are required for the base quickstart.
+
+Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`. The invite route returns an error that names a missing key.
 
 ### SDK version
 

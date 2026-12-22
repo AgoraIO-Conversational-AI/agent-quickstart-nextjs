@@ -52,7 +52,7 @@ jobs:
           # The PR's target branch, never the source branch name.
           BASE: ${{ github.event.pull_request.base.ref }}
         run: |
-          # main becomes v3 at release; v2 changes belong on v2.
+          # main is v3 (v3 stays mapped for PRs still open against it); v2 changes belong on v2.
           case "$BASE" in
             v2) expected=v2 ;;
             v3|main) expected=v3 ;;
@@ -118,8 +118,8 @@ jobs:
           found="v$majors"
           if [ "$found" != "$expected" ]; then
             if [ "$expected" = v2 ]; then
-              fail "This PR targets $BASE but uses Agents SDK $found. Retarget it to v3 (or main once v3 is merged there), or restore v2-compatible dependencies." \
-                "This PR targets \`$BASE\` but uses Agents SDK $found. To fix it, change the base branch (Edit next to the PR title) to \`v3\`, or \`main\` once v3 is merged there. Or restore v2-compatible dependencies. The check reruns when you change the base branch or push."
+              fail "This PR targets $BASE but uses Agents SDK $found. Retarget it to main, or restore v2-compatible dependencies." \
+                "This PR targets \`$BASE\` but uses Agents SDK $found. To fix it, change the base branch (Edit next to the PR title) to \`main\`. Or restore v2-compatible dependencies. The check reruns when you change the base branch or push."
             else
               fail "This PR targets $BASE but uses Agents SDK $found. Retarget it to v2, or update to v3-compatible dependencies." \
                 "This PR targets \`$BASE\` but uses Agents SDK $found. To fix it, change the base branch (Edit next to the PR title) to \`v2\`. Or update to v3-compatible dependencies. The check reruns when you change the base branch or push."

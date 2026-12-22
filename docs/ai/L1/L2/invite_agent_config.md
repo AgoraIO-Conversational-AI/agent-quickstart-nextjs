@@ -17,10 +17,14 @@ Agent behavior is configured in code: edit `GREETING` or `ADA_PROMPT` directly.
 
 ## The Agent Builder Chain
 
-`AgoraClient` is constructed first — it carries the region and credentials for all API calls. `area` belongs here, not on the session.
+`AgoraClient` is constructed first — it carries the region and credentials for all API calls. `area` belongs here, not on the session. `getAgoraArea()` in `lib/agora-area.ts` reads `AGORA_AREA` (server-side only, `Area.US` when unset) and both `invite-agent` and `stop-conversation` use it.
+
+Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`. For those regions `getRegionalProviders(area)` returns the keys and the route builds Fengming STT (no key), Aliyun LLM (`LLM_URL`, `LLM_MODEL` default `qwen-plus`) and the regional MiniMax TTS (`TTS_MODEL` default `speech-01-turbo`, `TTS_VOICE_ID` default `female-shaonv`, 16 kHz) on the same base agent. For every other region it returns `null` and the managed chain below is used.
 
 ```ts
-const client = new AgoraClient({ area: Area.US, appId, appCertificate });
+const area = getAgoraArea();
+const regional = getRegionalProviders(area); // null unless the region needs your own keys
+const client = new AgoraClient({ area, appId, appCertificate });
 
 const agent = new Agent({
   name: `conversation-${Date.now()}-${randomHex}`,
@@ -141,6 +145,8 @@ pnpm run typecheck
 | ------------------------------------------------------ | -------------------------------------------------------------- |
 | `400 channel_name and requester_id are required`       | Browser sent an empty body or wrong field names.               |
 | `500 Agora credentials are not set`                    | `NEXT_AGORA_APP_CERTIFICATE` missing in env.                   |
+| `500 Unsupported AGORA_AREA ...`                       | `AGORA_AREA` is not a value the app accepts; the error lists them. |
+| `500 ... set LLM_API_KEY and TTS_API_KEY ...`          | The Console region needs your own provider keys.               |
 | Agent joins but never speaks                           | TTS misconfigured (wrong `voiceId` or missing BYOK key).       |
 | Agent state stuck on `IDLE`                            | `enable_rtm: true` missing or RTM client not subscribed yet.   |
 | `verify:api` fails on the route                        | New required field added without updating the harness.         |

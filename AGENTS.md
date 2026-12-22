@@ -31,7 +31,7 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - UI components: `agora-agent-uikit` for visualizer, transcript, and mic controls
 - Server SDK: `agora-agents` for managed agent session startup
 - API routes: token generation, agent invite, chat, and stop routes live in `app/api`
-- Default agent config: Agora-managed STT, LLM, and TTS; `.env.local` contains only Agora project credentials
+- Default agent config: Agora-managed STT, LLM, and TTS; `.env.local` contains Agora project credentials and `AGORA_AREA`. Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY` (see `lib/agora-area.ts`)
 
 ## Supported Modes
 
@@ -205,7 +205,9 @@ Before finishing a change:
 
 ### General rules
 
-- Open v2 changes against `v2` and v3 changes against `v3` (or `main` once v3 is merged there). CI rejects a PR whose SDK version doesn't match its base branch.
+- Open v2 changes against `v2` and v3 changes against `main`. CI rejects a PR whose SDK version doesn't match its base branch.
+- `v2` is a long-term maintained line. It stays on SDK v2.x, still receives fixes, and stays maintained after the GitHub default branch moves back to `main`. Describe it as a line that "still receives fixes", never as ending, retired or temporary. `main` is v3 and has no region setting.
+- Keep the `AGORA_AREA` contract stable on `v2`: `US` by default, and Console regions with different default providers need `LLM_API_KEY` and `TTS_API_KEY`. User-facing docs say "your project's Console region" and never name a region or country (area values in code and tests are fine).
 - **No AI tool names** — never mention claude, cursor, copilot, cody, aider, gemini, codex, chatgpt, or gpt-3/4 in commit messages or PR descriptions.
 - **No Co-Authored-By trailers** — omit AI attribution lines.
 - **No `--no-verify`** — let git hooks run normally.
