@@ -15,15 +15,16 @@ If start fails, run `agora project doctor --deep`.
 
 ## Change Agent Behavior
 
-Target file: `app/api/invite-agent/route.ts`.
+Edit `lib/rtc-agent.ts` for configuration and `app/api/invite-agent/route.ts` for session options.
 
 Typical edits:
 
 - System prompt (`ADA_PROMPT`).
 - Greeting default (`GREETING`).
 - Shared agent UID (`DEFAULT_AGENT_UID` in `lib/agora.ts`).
-- VAD (`turnDetection.config.*`).
+- VAD (`turnDetection.*`).
 - STT/LLM/TTS model/provider blocks.
+- Session options on `createSession` (`idleTimeout`, `maxDuration`, `audioScenario`, `expiresIn`). Do not add `advancedFeatures` or `parameters` to the agent; v3 rejects them.
 
 Validation path:
 
@@ -37,7 +38,7 @@ Validation path:
 Token behavior:
 
 - Edit `app/api/generate-agora-token/route.ts`.
-- Preserve RTM-capable token generation.
+- Preserve RTM-capable token generation: keep `generateClientToken` (RTC + RTM, no ConvoAI service).
 
 Bootstrap behavior:
 

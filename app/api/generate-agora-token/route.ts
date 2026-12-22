@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { RtcTokenBuilder, RtcRole } from 'agora-token';
+import { generateClientToken } from 'agora-agents';
+import {
+  isChannelTooLong,
+  isUidTooLarge,
+  MAX_CHANNEL_BYTES,
+  MAX_RTC_UID,
+} from '@/lib/agora';
 
 const EXPIRATION_TIME_IN_SECONDS = 3600;
 
@@ -29,21 +35,29 @@ export async function GET(request: NextRequest) {
     : parsedUid;
   const channelName = searchParams.get('channel') || generateChannelName();
 
-  const expirationTime =
-    Math.floor(Date.now() / 1000) + EXPIRATION_TIME_IN_SECONDS;
+  if (isChannelTooLong(channelName)) {
+    return NextResponse.json(
+      { error: `channel must not exceed ${MAX_CHANNEL_BYTES} bytes` },
+      { status: 400 },
+    );
+  }
+  if (isUidTooLarge(uid)) {
+    return NextResponse.json(
+      { error: `uid must not exceed ${MAX_RTC_UID}` },
+      { status: 400 },
+    );
+  }
 
   try {
-    // console.log('Building RTC+RTM token: uid =', uid, 'channel =', channelName);
-    const token = RtcTokenBuilder.buildTokenWithRtm(
-      APP_ID,
-      APP_CERTIFICATE,
+    // RTC + RTM only: the browser joins the channel and reads agent events over RTM,
+    // but this token cannot call the Conversational AI REST API.
+    const token = generateClientToken({
+      appId: APP_ID,
+      appCertificate: APP_CERTIFICATE,
       channelName,
-      uid.toString(),
-      RtcRole.PUBLISHER,
-      expirationTime,
-      expirationTime,
-    );
-    // console.log('Token generated successfully (RTC + RTM)');
+      uid,
+      tokenExpire: EXPIRATION_TIME_IN_SECONDS,
+    });
 
     return NextResponse.json({
       token,
