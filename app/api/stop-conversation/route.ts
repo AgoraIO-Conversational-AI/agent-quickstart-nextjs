@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { AgoraClient, Area } from 'agora-agents';
+import { AgoraClient } from 'agora-agents';
 import { StopConversationRequest } from '@/types/conversation';
+import { getAgoraArea } from '@/lib/agora-area';
 
 function isAgentAlreadyStoppingOrStopped(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -42,9 +43,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
+    // AGORA_AREA is your project's Console region (US when unset).
     const client = new AgoraClient({
-      area: Area.US,
+      area: getAgoraArea(),
       appId,
       appCertificate,
     });
