@@ -11,7 +11,7 @@ Build a production-style voice agent in minutes with Next.js and the Agora Conve
 - **RTC voice agent** is the CLI default. Follow the instructions below using your App ID and App Certificate.
 - **[Platform quickstart](platform/README.md)** manages saved agents, secrets, phone numbers and campaigns. Run `cd platform` and follow its setup using `AGORA_APP_ID` and server-side `AGORA_CUSTOMER_ID` and `AGORA_CUSTOMER_SECRET`. Outbound calls can reach real phone numbers.
 
-Each app has its own dependencies and environment file. Run one at a time to avoid port conflicts. For the previous RTC quickstart, pass `--ref v2` to `agora quickstart create`.
+Each app has its own dependencies and environment file. Run one at a time to avoid port conflicts. For the maintained V2 RTC quickstart, pass `--ref v2` to `agora quickstart create`.
 
 ## Prerequisites
 
@@ -50,10 +50,12 @@ Getting started is quick and easy: install the CLI _(skip if you already have it
    If `agora --help` is not found after install, close and reopen your terminal, then try again. If it still fails, check that the installer-added Agora CLI location is on your shell `PATH`.
 
 2. **Scaffold and run**
-   `agora init` clones the starter, binds an Agora project, and writes `.env.local`. (replace `my-nextjs-demo` with your own project name):
+
+   Use `--ref main` to get the V3 quickstart. Replace `my-agent-demo` with your Agora project name or ID.
+   If you need a new project, run `agora project create my-agent-demo --feature rtc --feature convoai` after signing in.
 
    ```bash
-   agora init my-nextjs-demo --template nextjs
+   agora quickstart create my-nextjs-demo --template nextjs --ref main --project my-agent-demo
    cd my-nextjs-demo
    pnpm install
    pnpm dev
@@ -65,13 +67,13 @@ If the agent does not join or transcripts do not appear, run **`agora project do
 
 ### Working from a clone of this repository
 
-Use this path if you already cloned **this** repo (for example to contribute or fork):
+Clone `main` for V3. If you already have a clone, check the branch with `git branch --show-current`. Replace `my-agent-demo` with your project name or ID.
 
 ```bash
-git clone https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs.git
+git clone --branch main https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs.git
 cd agent-quickstart-nextjs
 agora login
-agora project use <your-project>
+agora project use my-agent-demo
 pnpm install
 agora project env write .env.local
 agora project doctor --deep

@@ -2,6 +2,8 @@
 
 > Environment setup, commands, and safe verification flow for this quickstart.
 
+For V3, use `agora quickstart create` with `--ref main` or `git clone --branch main`. The repository default can point to `v2`. See the [setup commands](../../../README.md#run-it).
+
 ## Runtime Requirements
 
 - Node.js `>=22` (`package.json` engines field).
