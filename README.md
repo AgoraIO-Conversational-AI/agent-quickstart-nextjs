@@ -6,13 +6,13 @@
 
 Build a production-style voice agent in minutes with Next.js and the Agora Conversational AI Engine, including voice agent visualizer ([Agent UIKit](https://agoraio-conversational-ai.github.io/agent-uikit/)), live transcript, and real-time pipeline latency via `AGENT_METRICS` ([Agent Toolkit](https://github.com/AgoraIO-Conversational-AI/agent-client-toolkit-ts)).
 
-> **This is the v2 quickstart.** It uses Agents SDK v2 and still receives fixes. For new projects, use v3 from the [`v3` branch](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs/tree/v3), which moves to `main` when v3 is released.
+> **This is the v2 quickstart.** It uses Agents SDK v2 and still receives fixes. For new projects, use v3 on [`main`](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs/tree/main).
 >
 > While projects move to v3, `v2` is this repository's default branch. A plain `git clone`, or an Agora CLI command without `--ref`, gets v2. To get v3:
 >
 > ```bash
-> agora quickstart create my-app --template nextjs --ref v3 --project <your-project>
-> git clone --branch v3 https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs.git
+> agora quickstart create my-app --template nextjs --ref main --project <your-project>
+> git clone --branch main https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs.git
 > ```
 
 ## Prerequisites
