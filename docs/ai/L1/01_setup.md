@@ -33,7 +33,7 @@ agora project doctor --deep
 
 The base `.env.local` contract contains only these Agora credentials. Agent behavior defaults live in code, and optional BYOK examples are documented later in the root README.
 
-Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`.
+Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`. Keep this setting stable: `v2` is maintained long term and still receives fixes, while `main` (v3) has no region setting. Docs call it your project's Console region and don't name regions or countries.
 
 ## Primary Commands
 
