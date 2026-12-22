@@ -208,6 +208,10 @@ Before finishing a change:
 ### General rules
 
 - Open v2 changes against `v2` and v3 changes against `main`. CI rejects a PR whose SDK version doesn't match its base branch.
+- `main` is v3 and has no region setting: the SDK uses one general host, `https://agents.api.agora.io`, which serves all regions. Do not add region- or country-specific hosts or a region env var.
+- `v2` is a long-term maintained line. Some Console customers stay on v2 indefinitely, and the branch stays maintained after `main` becomes the GitHub default again. Describe it as maintained: it "still receives fixes". Never call it end-of-life or temporary, and keep its `AGORA_AREA` routing stable.
+- Future v3 regions are country-level, not v2's area model. Add one only after it is publicly announced, as a new v3 option with the host and supported providers the announcement gives.
+- In docs and PR text, do not name specific regions or countries; say "your project's Console region". Code identifiers and values in code and tests are fine.
 - **No AI tool names** — never mention claude, cursor, copilot, cody, aider, gemini, codex, chatgpt, or gpt-3/4 in commit messages or PR descriptions.
 - **No Co-Authored-By trailers** — omit AI attribution lines.
 - **No `--no-verify`** — let git hooks run normally.
